@@ -167,6 +167,8 @@ export default function RelativeStrengthChart({
     return accumulator;
   }, {});
 
+  const tickLabels = new Map(data.map((point) => [point.timestamp, point.xLabel]));
+  const formatTick = (timestamp) => tickLabels.get(timestamp) ?? "";
   const renderEndLabel = buildEndLabelRenderer({ focusSymbol, lastIndexes });
   const initialDimension = { width: -1, height };
 
@@ -226,8 +228,11 @@ export default function RelativeStrengthChart({
           >
             <LineChart data={data} margin={{ top: 18, right: 140, left: 16, bottom: 18 }}>
               <CartesianGrid stroke="var(--border)" strokeOpacity={0.4} />
+              {/* Key the axis on the unique timestamp: xLabel repeats (e.g. every hour of
+                  a day reads "12/04"), which made hover snap to that label's first point. */}
               <XAxis
-                dataKey="xLabel"
+                dataKey="timestamp"
+                tickFormatter={formatTick}
                 tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
                 tickLine={false}
                 axisLine={false}

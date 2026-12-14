@@ -46,6 +46,10 @@ export function normalizeLiquidationMap(payload, symbol) {
     asOf: toFiniteNumber(payload?.asOf),
     source: typeof payload?.source === "string" ? payload.source : "Hyperliquid",
     walletsTracked: toFiniteNumber(payload?.walletsTracked),
+    walletsChecked: toFiniteNumber(payload?.walletsChecked),
+    positionWindowMinutes: toFiniteNumber(payload?.positionWindowMinutes),
+    sampledAt: toFiniteNumber(payload?.sampledAt),
+    sweepDelayed: payload?.sweepDelayed === true,
     lastFullCycleAt: toFiniteNumber(payload?.lastFullCycleAt),
   };
 }
@@ -53,6 +57,7 @@ export function normalizeLiquidationMap(payload, symbol) {
 export async function fetchLiquidationMap({ symbol }) {
   const payload = await requestJson(`/api/liquidations/${encodeURIComponent(symbol)}`, {
     headers: { Accept: "application/json" },
+    cache: "no-cache",
   });
 
   return normalizeLiquidationMap(payload, symbol);

@@ -75,8 +75,10 @@ function PriceStatus({ overview, livePrice, priceError }) {
         <strong className="tabular-nums">{formatPrice(livePrice)}</strong> · live
       </>
     );
-  } else if (priceError && snapshotPrice) {
-    priceText = `Snapshot USD values at ${formatPrice(snapshotPrice)} (${formatDayMonth(overview.tokenMidPriceUpdatedAt)}) · live price unavailable`;
+  } else if (priceError) {
+    priceText = snapshotPrice
+      ? `Snapshot USD values at ${formatPrice(snapshotPrice)} (${formatDayMonth(overview.tokenMidPriceUpdatedAt)}) · live price unavailable`
+      : "Live price unavailable";
   } else {
     priceText = "Snapshot USD values · connecting to live price";
   }
@@ -241,14 +243,12 @@ export default function TeamDistributionPage() {
     },
   );
 
-  const midsResource = usePollingResource(() => fetchAllMids(), [], {
+  const midsResource = usePollingResource(() => fetchAllMids({ forceRefresh: true }), [], {
     intervalMs: 15_000,
-    cacheKey: "team-wallets:mids",
-    staleTimeMs: 10_000,
   });
 
   const overview = overviewResource.data;
-  const livePrice = toNumber(midsResource.data?.[TOKEN_SYMBOL]) || null;
+  const livePrice = midsResource.error ? null : toNumber(midsResource.data?.[TOKEN_SYMBOL]) || null;
   const price = livePrice ?? toNumber(overview?.tokenMidPriceUsd);
 
   const tiles = useMemo(
@@ -293,7 +293,7 @@ export default function TeamDistributionPage() {
       <PriceStatus
         overview={overview}
         livePrice={livePrice}
-        priceError={midsResource.error}
+        priceError={midsResource.error || (midsResource.hasLoaded && !livePrice)}
       />
 
       <header className="qf-team-intro">

@@ -70,12 +70,13 @@ function windowFills(fills, since) {
 
 // --- Per-wallet snapshot ---------------------------------------------------
 
-export function buildWalletSnapshot({ wallet, clearinghouseEntries, spotState, stakingSummary, spotMetaAndAssetCtxs, hypeMid }) {
+export function buildWalletSnapshot({ wallet, clearinghouseEntries, spotState, stakingSummary, spotMetaAndAssetCtxs, prices, hypeMid }) {
   const positions = buildPositionSnapshot(clearinghouseEntries ?? []);
   const holdings = buildHoldingsSnapshot({
     spotState,
     subAccounts: null,
     spotMetaAndAssetCtxs,
+    prices,
     stakingSummary: null,
     hypeMid,
   });

@@ -8,6 +8,7 @@ import {
   runWithConcurrency,
   summarizeEntityBalances,
   summarizeWalletBalance,
+  withWalletStaking,
 } from "./entities";
 
 const RAW_ENTITIES = [
@@ -138,6 +139,18 @@ describe("entities", () => {
     });
     expect(balance.stakedHype).toBeNull();
     expect(balance.totalUsd).toBe(50);
+  });
+
+  it("shares prices and applies staking to the existing balance without double counting", () => {
+    const balance = summarizeWalletBalance({
+      spotState: { balances: [{ coin: "HYPE", total: "2" }] },
+      prices: new Map([["HYPE", 80]]),
+    });
+    expect(balance.totalUsd).toBe(160);
+    const staked = withWalletStaking(balance, { delegated: "3" }, 80);
+    expect(staked.totalUsd).toBe(400);
+    expect(withWalletStaking(staked, { delegated: "1" }, 80).totalUsd).toBe(240);
+    expect(balance.stakedHype).toBeNull();
   });
 
   it("totals loaded wallets and counts staking separately", () => {

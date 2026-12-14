@@ -9,7 +9,7 @@
     "test": "vitest run",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.functions.json",
-    "security:audit": "node scripts/check-audit.mjs",
+    "security:audit": "npm audit --omit=dev --audit-level=high",
     "research:validate": "node scripts/evaluate-equity-research.mjs",
     "check": "npm run lint && npm run typecheck && npm test && npm run pages:build && npm run security:audit",
     "preview": "vite preview --host 127.0.0.1 --port 4174",
@@ -27,7 +27,7 @@
     "lucide-react": "^0.577.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
-    "react-router-dom": "^7.13.1",
+    "react-router-dom": "^7.18.7",
     "recharts": "^3.8.0"
   },
   "devDependencies": {
@@ -37,6 +37,7 @@
     "cf": "1.0.0",
     "eslint": "10.8.0",
     "globals": "17.8.0",
+    "jsdom": "^31.3.0",
     "typescript": "6.0.3",
     "vite": "^8.0.1",
     "vitest": "^4.1.7",

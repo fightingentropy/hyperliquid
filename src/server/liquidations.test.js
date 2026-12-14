@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
+import { runSweep } from "../../workers/liq-sweeper/src/sweep.ts";
 import { createSqliteD1 } from "../test-support/sqliteD1.js";
 import { handleLiquidationRequest } from "./liquidations";
 
-function get(coin, db, init = {}) {
+const NOW = 1_800_000_060_000;
+
+function get(coin, db, init = {}, time = NOW) {
   return handleLiquidationRequest(
     new Request(`https://example.com/api/liquidations/${coin}`, init),
-    { coin, db },
+    { coin, db, now: () => time },
   );
 }
 
@@ -45,8 +48,45 @@ describe("handleLiquidationRequest", () => {
       asOf: 1_800_000_060_000,
       source: "Hyperliquid",
       walletsTracked: 1040,
+      walletsChecked: null,
+      positionWindowMinutes: 10,
+      sampledAt: null,
+      sweepDelayed: false,
       lastFullCycleAt: 1_800_000_055_000,
     });
+  });
+
+  it("counts successful wallet snapshots, including flat wallets, and expires rows even if the sweep stops", async () => {
+    const db = createSqliteD1();
+    let time = NOW;
+    const sampledAt = NOW - 86_400_000;
+    const sweep = () => runSweep({
+      db,
+      sampledAt,
+      wallets: ["0xaa", "0xbb", "0xcc"],
+      tracked: ["BTC"],
+      batchSize: 3,
+      now: () => time,
+      fetchImpl: async (_url, init) => {
+        const body = JSON.parse(init.body);
+        if (body.type === "allMids") return Response.json({ BTC: "70000" });
+        if (time !== NOW) return new Response(null, { status: 429 });
+        if (body.user === "0xcc") return Response.json({ error: "no wallet data" });
+        const position = { coin: "BTC", szi: "1", liquidationPx: "60000", positionValue: "70000" };
+        return Response.json({ time, assetPositions: body.user === "0xaa" ? [{ position }] : [] });
+      },
+    });
+    await sweep();
+    const before = await (await get("BTC", db)).json();
+    expect(before).toMatchObject({
+      asOf: NOW, sampledAt, walletsTracked: 3, walletsChecked: 2, sweepDelayed: true,
+    });
+    expect(before.rows).toHaveLength(1);
+    time += 10 * 60_000 + 1;
+    await sweep();
+    const after = await (await get("BTC", db, {}, time)).json();
+    expect(after).toMatchObject({ asOf: time, walletsChecked: 0, rows: [], sweepDelayed: true });
+    expect(db.sqlite.prepare("SELECT COUNT(*) AS n FROM liq_positions").get().n).toBe(1);
   });
 
   it("returns an empty row list when no tracked wallet has a liquidation price in the coin", async () => {
@@ -57,6 +97,29 @@ describe("handleLiquidationRequest", () => {
     const body = await (await get("SOL", db)).json();
 
     expect(body).toMatchObject({ symbol: "SOL", price: 150, rows: [] });
+  });
+
+  it("carries coverage for retained rows by address when a sample changes order", async () => {
+    const db = createSqliteD1();
+    const options = {
+      db,
+      wallets: ["0xaa", "0xbb", "0xcc"],
+      tracked: ["BTC"],
+      batchSize: 3,
+      sampledAt: NOW - 1000,
+      now: () => NOW,
+      fetchImpl: async (_url, init) => {
+        const body = JSON.parse(init.body);
+        if (body.type === "allMids") return Response.json({ BTC: "70000" });
+        const position = { coin: "BTC", szi: "1", liquidationPx: "60000", positionValue: "70000" };
+        return Response.json({ time: NOW, assetPositions: [{ position }] });
+      },
+    };
+    await runSweep(options);
+    await runSweep({ ...options, wallets: ["0xbb", "0xaa", "0xdd"], sampledAt: NOW, batchSize: 1 });
+    const result = await (await get("BTC", db)).json();
+    expect(result).toMatchObject({ walletsTracked: 3, walletsChecked: 2, sampledAt: NOW });
+    expect(result.rows).toHaveLength(2);
   });
 
   it("reports a null full-cycle time before the first cycle completes", async () => {
@@ -99,7 +162,7 @@ describe("handleLiquidationRequest", () => {
 
     expect(response.status).toBe(503);
     expect(body.code).toBe("liquidations_unavailable");
-    expect(body.message).toMatch(/sweeper has not written any data/i);
+    expect(body.message).toContain("Liquidation data for BTC is temporarily unavailable");
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(response.headers.get("Retry-After")).toBe("60");
   });

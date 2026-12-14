@@ -11,8 +11,8 @@ import {
   fetchUserNonFundingLedgerUpdates,
 } from "../api/hyperliquid";
 import { runWithConcurrency, withRetry } from "../lib/async";
-import { MAX_FLOW_WINDOW_MS, buildSpotPairNames } from "../lib/trackedWallets";
-import { buildSpotPriceMap } from "../lib/wallet";
+import { MAX_FLOW_WINDOW_MS, buildSpotPairNames, buildWalletSnapshot } from "../lib/trackedWallets";
+import { buildSpotPriceMap, resolveHypeMid } from "../lib/wallet";
 
 // Each wallet costs roughly 100-300 Hyperliquid request weight (positions on
 // every perp dex, spot, staking, up to a week of fills plus TWAP fills, and
@@ -23,6 +23,7 @@ const WALLET_RETRY_DELAYS_MS = [4_000, 12_000, 30_000];
 // "positions" mode (market-flow leaders, ~50 wallets) skips staking, fills and
 // ledger and reads only the main and xyz perp dexes plus spot: ~6 weight each.
 const POSITIONS_CONCURRENCY = 4;
+const EMPTY_BATCH = { pricing: null, byAddress: {}, failed: {}, loadedAt: null, error: null, since: null };
 
 async function loadPositions(address, isCancelled) {
   const retry = (load) => withRetry(load, { isCancelled });
@@ -78,10 +79,14 @@ async function loadWallet(address, since, isCancelled) {
 export function useTrackedWalletData(wallets, { mode = "full" } = {}) {
   const walletKey = wallets.map((wallet) => wallet.address.toLowerCase()).join(",");
   const [refreshToken, setRefreshToken] = useState(0);
-  const [state, setState] = useState({ pricing: null, byAddress: {}, failed: {}, loadedAt: null, error: null, since: null });
+  const batchKey = `${mode}:${refreshToken}:${walletKey}`;
+  const [batch, setBatch] = useState(EMPTY_BATCH);
+  // Never mix an old wallet snapshot or fills with a new batch of prices.
+  const state = batch.batchKey === batchKey ? batch : EMPTY_BATCH;
 
   useEffect(() => {
     if (!walletKey) {
+      setBatch(EMPTY_BATCH);
       return undefined;
     }
 
@@ -89,7 +94,7 @@ export function useTrackedWalletData(wallets, { mode = "full" } = {}) {
     const isCancelled = () => cancelled;
     const addresses = walletKey.split(",");
     const since = Date.now() - MAX_FLOW_WINDOW_MS;
-    setState((previous) => ({ ...previous, failed: {}, error: null, since, loadedAt: null }));
+    setBatch({ ...EMPTY_BATCH, batchKey, since });
 
     (async () => {
       const [spotMetaAndAssetCtxs, mids] = await Promise.all([
@@ -99,16 +104,13 @@ export function useTrackedWalletData(wallets, { mode = "full" } = {}) {
       if (cancelled) {
         return;
       }
-      setState((previous) => ({
-        ...previous,
-        pricing: {
-          spotMetaAndAssetCtxs,
-          hypeMid: Number(mids?.HYPE),
-          prices: buildSpotPriceMap(spotMetaAndAssetCtxs),
-          spotPairNames: buildSpotPairNames(spotMetaAndAssetCtxs),
-          mids,
-        },
-      }));
+      const pricing = {
+        hypeMid: mode === "full" ? resolveHypeMid(mids) : null,
+        prices: buildSpotPriceMap(spotMetaAndAssetCtxs),
+        spotPairNames: buildSpotPairNames(spotMetaAndAssetCtxs),
+        mids,
+      };
+      setBatch((previous) => ({ ...previous, pricing }));
 
       const concurrency = mode === "positions" ? POSITIONS_CONCURRENCY : WALLET_CONCURRENCY;
       await runWithConcurrency(addresses, concurrency, async (address) => {
@@ -119,28 +121,32 @@ export function useTrackedWalletData(wallets, { mode = "full" } = {}) {
           const data =
             mode === "positions" ? await loadPositions(address, isCancelled) : await loadWallet(address, since, isCancelled);
           if (!cancelled) {
-            setState((previous) => ({ ...previous, byAddress: { ...previous.byAddress, [address]: data } }));
+            // Compute this once on arrival. Consumers add their current wallet
+            // labels without rebuilding positions or walking the spot universe.
+            const snapshot = buildWalletSnapshot({ ...data, prices: pricing.prices, hypeMid: pricing.hypeMid });
+            const entry = { ...data, snapshot };
+            setBatch((previous) => ({ ...previous, byAddress: { ...previous.byAddress, [address]: entry } }));
           }
         } catch (error) {
           if (!cancelled) {
-            setState((previous) => ({ ...previous, failed: { ...previous.failed, [address]: error } }));
+            setBatch((previous) => ({ ...previous, failed: { ...previous.failed, [address]: error } }));
           }
         }
       });
 
       if (!cancelled) {
-        setState((previous) => ({ ...previous, loadedAt: Date.now() }));
+        setBatch((previous) => ({ ...previous, loadedAt: Date.now() }));
       }
     })().catch((error) => {
       if (!cancelled) {
-        setState((previous) => ({ ...previous, error }));
+        setBatch((previous) => ({ ...previous, error }));
       }
     });
 
     return () => {
       cancelled = true;
     };
-  }, [walletKey, refreshToken, mode]);
+  }, [walletKey, batchKey, mode]);
 
   const refresh = useCallback(() => setRefreshToken((token) => token + 1), []);
 
@@ -148,8 +154,9 @@ export function useTrackedWalletData(wallets, { mode = "full" } = {}) {
     const addresses = walletKey ? walletKey.split(",") : [];
     const loaded = addresses.filter((address) => state.byAddress[address]).length;
     const failed = addresses.filter((address) => state.failed[address]).length;
-    return { total: addresses.length, loaded, failed, done: state.loadedAt !== null };
-  }, [walletKey, state.byAddress, state.failed, state.loadedAt]);
+    const done = !addresses.length || state.loadedAt !== null || state.error !== null;
+    return { total: addresses.length, loaded, failed, done };
+  }, [walletKey, state.byAddress, state.failed, state.loadedAt, state.error]);
 
   return { ...state, progress, refresh };
 }

@@ -1,3 +1,4 @@
+import { runWithConcurrency } from "../lib/async";
 import { selectTwapMarketSources } from "../lib/hypurrscan";
 import { getChartLookbackHours } from "../lib/marketFlow";
 import { isRelativeStrengthAutoExcluded } from "../lib/relativeStrength";
@@ -9,6 +10,9 @@ const XYZ_DEX = "xyz";
 const LIVE_CACHE_TTL_MS = 15_000;
 const CHART_CACHE_TTL_MS = 60_000;
 const STATIC_CACHE_TTL_MS = 300_000;
+const HOUR_MS = 3_600_000;
+const CANDLE_CONCURRENCY = 6;
+export const WATCH_MARKET_REFRESH_MS = LIVE_CACHE_TTL_MS;
 
 const perpMetaAndAssetCtxsCache = new Map();
 let spotMetaAndAssetCtxsPromise = null;
@@ -77,8 +81,26 @@ function parseCandle(item) {
   return { timestamp, closePrice };
 }
 
-export async function fetchHourlyCandles({ coin, chartWindow }) {
-  const startTime = Date.now() - (getChartLookbackHours(chartWindow) + 1) * 60 * 60 * 1000;
+// Match the first hourly candle, so overlapping requests for a coin have the
+// same cache key. The 60s cache still lets the open candle change each minute.
+function hourlyStartTime(chartWindow) {
+  return (Math.floor(Date.now() / HOUR_MS) - getChartLookbackHours(chartWindow)) * HOUR_MS;
+}
+
+function parseHourlyCandles(payload) {
+  return Array.isArray(payload) ? payload.map(parseCandle).filter(Boolean) : [];
+}
+
+function hasStrengthHistory(points) {
+  return points.length >= 4 && points[0].closePrice > 0;
+}
+
+export async function fetchHourlyCandles({
+  coin,
+  chartWindow,
+  startTime = hourlyStartTime(chartWindow),
+  retryMissing = false,
+}) {
   const payload = await requestHyperliquidInfo({
     type: "candleSnapshot",
     req: {
@@ -86,24 +108,39 @@ export async function fetchHourlyCandles({ coin, chartWindow }) {
       interval: "1h",
       startTime,
     },
-  }, { cacheTtlMs: CHART_CACHE_TTL_MS });
+  }, {
+    cacheTtlMs: CHART_CACHE_TTL_MS,
+    // Other charts may legitimately use short series. An explicit strength
+    // retry needs a fresh response for those tickers, including HTTP 200s.
+    acceptCached: retryMissing ? (cached) => hasStrengthHistory(parseHourlyCandles(cached)) : undefined,
+  });
+  return parseHourlyCandles(payload);
+}
 
-  if (!Array.isArray(payload)) {
-    return [];
-  }
-
-  return payload.map(parseCandle).filter(Boolean);
+async function fetchCandleBatch(coins, chartWindow, retryMissing = false) {
+  const startTime = hourlyStartTime(chartWindow);
+  const results = new Map();
+  await runWithConcurrency([...new Set(coins)], CANDLE_CONCURRENCY, async (coin) => {
+    try {
+      results.set(coin, await fetchHourlyCandles({ coin, startTime, retryMissing }));
+    } catch {
+      // Preserve the other tickers. Callers decide how to surface missing data.
+      results.set(coin, []);
+    }
+  });
+  return results;
 }
 
 // `maxAgeMs` lets live views (the TWAP table) demand fresher asset contexts
 // than the default; the module cache is the only cache layer so a shorter
 // max-age reliably refetches (and the refreshed entry serves everyone).
-export async function fetchPerpMetaAndAssetCtxs({ dex = "", maxAgeMs = STATIC_CACHE_TTL_MS } = {}) {
+function getPerpMarketRequest({ dex = "", maxAgeMs = STATIC_CACHE_TTL_MS } = {}) {
   const cacheKey = dex || "primary";
   const cached = perpMetaAndAssetCtxsCache.get(cacheKey);
+  const timestamp = Date.now();
 
-  if (cached?.promise && Date.now() - cached.timestamp <= maxAgeMs) {
-    return cached.promise;
+  if (cached && timestamp - cached.timestamp < maxAgeMs) {
+    return cached;
   }
 
   const requestPayload = dex
@@ -125,16 +162,13 @@ export async function fetchPerpMetaAndAssetCtxs({ dex = "", maxAgeMs = STATIC_CA
     },
   );
 
-  perpMetaAndAssetCtxsCache.set(cacheKey, {
-    promise,
-    timestamp: Date.now(),
-  });
-
-  return promise;
+  const entry = { promise, timestamp };
+  perpMetaAndAssetCtxsCache.set(cacheKey, entry);
+  return entry;
 }
 
-function getRelativeStrengthLookbackHours(chartWindow) {
-  return chartWindow === "7d" ? 24 * 7 : 24;
+export function fetchPerpMetaAndAssetCtxs(options) {
+  return getPerpMarketRequest(options).promise;
 }
 
 function getXyzDisplaySymbol(symbol) {
@@ -202,12 +236,13 @@ function getRelativeStrengthPinnedCoins(marketScope) {
   return RELATIVE_STRENGTH_CRYPTO_PINS;
 }
 
-async function loadRelativeStrengthMarkets(marketScope) {
+async function loadRelativeStrengthMarkets(marketScope, retryMissing = false) {
   const includeCrypto = marketScope !== "tradfi";
   const includeTradFi = marketScope !== "crypto";
+  const maxAgeMs = retryMissing ? 0 : STATIC_CACHE_TTL_MS;
   const marketGroups = await Promise.all([
-    includeCrypto ? fetchPerpMetaAndAssetCtxs() : Promise.resolve(null),
-    includeTradFi ? fetchPerpMetaAndAssetCtxs({ dex: XYZ_DEX }) : Promise.resolve(null),
+    includeCrypto ? fetchPerpMetaAndAssetCtxs({ maxAgeMs }) : null,
+    includeTradFi ? fetchPerpMetaAndAssetCtxs({ dex: XYZ_DEX, maxAgeMs }) : null,
   ]);
   const [cryptoPayload, tradFiPayload] = marketGroups;
   const markets = [
@@ -244,23 +279,6 @@ export async function fetchRelativeStrengthMarkets({ marketScope = "combined" } 
   };
 }
 
-async function fetchAssetCandles({ coin, startTime }) {
-  const payload = await requestHyperliquidInfo({
-    type: "candleSnapshot",
-    req: {
-      coin,
-      interval: "1h",
-      startTime,
-    },
-  }, { cacheTtlMs: CHART_CACHE_TTL_MS });
-
-  if (!Array.isArray(payload)) {
-    return [];
-  }
-
-  return payload.map(parseCandle).filter(Boolean);
-}
-
 export async function fetchRelativeStrengthUniverse({
   chartWindow = "24h",
   limit = 24,
@@ -268,8 +286,9 @@ export async function fetchRelativeStrengthUniverse({
   benchmarkSymbol = "HYPE",
   includedSymbols,
   pinnedCoins,
+  retryMissing = false,
 } = {}) {
-  const rankedMarkets = await loadRelativeStrengthMarkets(marketScope);
+  const rankedMarkets = await loadRelativeStrengthMarkets(marketScope, retryMissing);
   const marketLookup = buildMarketLookup(rankedMarkets);
   const selectedMarkets = [];
   const seen = new Set();
@@ -311,26 +330,36 @@ export async function fetchRelativeStrengthUniverse({
     });
   }
 
-  const startTime =
-    Date.now() - (getRelativeStrengthLookbackHours(chartWindow) + 1) * 60 * 60 * 1000;
-
-  const results = await Promise.allSettled(
-    selectedMarkets.map(async (market) => ({
-      ...market,
-      points: await fetchAssetCandles({
-        coin: market.coin,
-        startTime,
-      }),
-    })),
-  );
+  const candles = await fetchCandleBatch(selectedMarkets.map((market) => market.coin), chartWindow, retryMissing);
+  const requestedSymbols = selectedMarkets.map((market) => market.symbol);
+  const missingSymbols = [];
+  const assets = [];
+  for (const market of selectedMarkets) {
+    const points = candles.get(market.coin);
+    if (!hasStrengthHistory(points)) {
+      missingSymbols.push(market.symbol);
+    } else {
+      assets.push({ ...market, points });
+    }
+  }
+  // Saved models may contain a ticker no longer listed in the market metadata.
+  for (const symbol of explicitSymbols ?? []) {
+    const key = String(symbol).toUpperCase();
+    if (!marketLookup.has(key) && !missingSymbols.includes(key)) {
+      requestedSymbols.push(key);
+      missingSymbols.push(key);
+    }
+  }
+  if (!assets.length) {
+    throw new Error("Could not load candles for any of the selected markets.");
+  }
 
   return {
     asOf: Date.now(),
     markets: rankedMarkets,
-    assets: results
-      .filter((result) => result.status === "fulfilled")
-      .map((result) => result.value)
-      .filter((asset) => asset.points.length >= 4),
+    assets,
+    requestedSymbols,
+    missingSymbols,
   };
 }
 
@@ -629,13 +658,11 @@ export async function fetchAllUserFillsWithTwap({ user, startTime = 0 }) {
   return { ...mergeTwapSliceFills(fills, slices, { since: fillsFrom ?? startTime }), fillsFrom };
 }
 
-// Ordered list of perp dexes; entry 0 is the primary universe (null name).
-// HIP-3 asset ids encode a dex by its index in this list.
 // Mid price per coin, keyed by perp name ("HYPE") or spot index ("@107").
-export async function fetchAllMids() {
+export async function fetchAllMids({ forceRefresh = false } = {}) {
   return requestHyperliquidInfo({
     type: "allMids",
-  }, { cacheTtlMs: LIVE_CACHE_TTL_MS });
+  }, { cacheTtlMs: LIVE_CACHE_TTL_MS, forceRefresh });
 }
 
 // Every validator with its name, stake and status.
@@ -645,6 +672,8 @@ export async function fetchValidatorSummaries() {
   }, { cacheTtlMs: STATIC_CACHE_TTL_MS });
 }
 
+// Ordered list of perp dexes; entry 0 is the primary universe (null name).
+// HIP-3 asset ids encode a dex by its index in this list.
 export async function fetchPerpDexs() {
   return requestHyperliquidInfo({
     type: "perpDexs",
@@ -742,10 +771,13 @@ function parseWatchMarket(universe, assetCtxs, { dex = "", marketType = "crypto"
 // table shows (price, previous-day price for 24h change, volume, open
 // interest, funding). Primary perps take priority when a symbol exists on
 // both the main dex and a HIP-3 or xyz dex.
-export async function fetchWatchMarkets() {
+export async function fetchWatchMarkets({ forceRefresh = false } = {}) {
+  const maxAgeMs = forceRefresh ? 0 : WATCH_MARKET_REFRESH_MS;
+  const primaryRequest = getPerpMarketRequest({ maxAgeMs });
+  const xyzRequest = getPerpMarketRequest({ dex: XYZ_DEX, maxAgeMs });
   const [primary, xyz] = await Promise.all([
-    fetchPerpMetaAndAssetCtxs(),
-    fetchPerpMetaAndAssetCtxs({ dex: XYZ_DEX }).catch(() => null),
+    primaryRequest.promise,
+    xyzRequest.promise.catch(() => null),
   ]);
 
   const markets = [
@@ -769,44 +801,13 @@ export async function fetchWatchMarkets() {
   });
 
   return {
-    asOf: Date.now(),
+    asOf: xyz ? Math.min(primaryRequest.timestamp, xyzRequest.timestamp) : primaryRequest.timestamp,
+    tradfiUnavailable: !xyz,
     markets: uniqueMarkets,
   };
 }
 
-const WATCH_SPARKLINE_LOOKBACK_HOURS = 25;
-
-// 24 hourly closes per coin for the watch table's sparklines. One request per
-// coin, served through the shared request cache so several lists or tabs
-// polling the same coins stay cheap.
 export async function fetchWatchSparklines(coins) {
   const symbols = Array.isArray(coins) ? coins.filter(Boolean) : [];
-  const startTime = Date.now() - WATCH_SPARKLINE_LOOKBACK_HOURS * 60 * 60 * 1000;
-
-  const results = await Promise.allSettled(
-    symbols.map(async (symbol) => {
-      const payload = await requestHyperliquidInfo({
-        type: "candleSnapshot",
-        req: {
-          coin: symbol,
-          interval: "1h",
-          startTime,
-        },
-      }, { cacheTtlMs: CHART_CACHE_TTL_MS });
-
-      if (!Array.isArray(payload)) {
-        return [];
-      }
-
-      return payload.map(parseCandle).filter(Boolean);
-    }),
-  );
-
-  const sparklines = {};
-  symbols.forEach((symbol, index) => {
-    const result = results[index];
-    sparklines[symbol] = result.status === "fulfilled" ? result.value : [];
-  });
-
-  return sparklines;
+  return Object.fromEntries(await fetchCandleBatch(symbols, "24h"));
 }

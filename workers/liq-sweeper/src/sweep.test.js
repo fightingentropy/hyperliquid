@@ -379,6 +379,50 @@ describe("runSweep", () => {
     expect(db.sqlite.prepare("SELECT COUNT(*) AS n FROM liq_prices").get().n).toBe(3);
   });
 
+  it.each([
+    { message: "temporarily unavailable" },
+    state(NOW, null),
+    state(NOW, { position: { coin: "BTC", szi: "1" } }),
+    state(NOW, position("BTC", false, "50000")),
+    state(NOW, position("BTC", "   ", "50000")),
+    state(NOW, position("BTC", [], "50000")),
+    state(NOW, position("BTC", "2", true)),
+    state(NOW, position("BTC", "2", "50000", {})),
+    state(0),
+    state(null),
+    state(undefined),
+    state(NOW - 1),
+    state(NOW + 0.5),
+    state(NOW + 180_000),
+  ])("preserves the last valid snapshot on a malformed 200 response %o", async (malformed) => {
+    const db = createSqliteD1();
+    const states = { "0xaa": state(NOW, position("BTC", "1", "50000")) };
+    const hyperliquid = createFakeHyperliquid({ states });
+    const options = sweepOptions(db, hyperliquid, { wallets: ["0xaa"] });
+    await runSweep(options);
+    states["0xaa"] = malformed;
+    const result = await runSweep({ ...options, now: () => NOW + 60_000 });
+    expect(result).toMatchObject({ ok: 0, failed: 1 });
+    expect(readPositions(db, "0xaa")).toMatchObject([{ coin: "BTC", snapshot_time: NOW }]);
+    expect(JSON.parse(readMeta(db).wallet_snapshot_times)).toEqual([NOW]);
+  });
+
+  it("tracks actual wallet times across a wrap and resets coverage for a new sample", async () => {
+    const db = createSqliteD1();
+    const states = { "0xaa": state(NOW, position("BTC", "1", "50000")) };
+    const hyperliquid = createFakeHyperliquid({ states });
+    const options = sweepOptions(db, hyperliquid, { batchSize: 3, sampledAt: NOW - 1 });
+    await runSweep(options);
+    expect(JSON.parse(readMeta(db).wallet_snapshot_times)).toEqual([NOW, NOW, NOW, 0, 0]);
+    states["0xaa"].time = NOW + 1;
+    await runSweep(options);
+    expect(JSON.parse(readMeta(db).wallet_snapshot_times)).toEqual([NOW + 1, NOW, NOW, NOW, NOW]);
+    await runSweep({ ...options, wallets: ["0xbb", "0xcc"], batchSize: 1, sampledAt: NOW });
+    expect(JSON.parse(readMeta(db).wallet_snapshot_times).filter(Boolean)).toHaveLength(1);
+    expect(readPositions(db, "0xaa")).toEqual([]);
+    expect(readMeta(db).sampled_at).toBe(String(NOW));
+  });
+
   it("makes no wallet requests when allMids is rate limited", async () => {
     const db = createSqliteD1();
     const hyperliquid = createFakeHyperliquid({

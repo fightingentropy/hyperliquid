@@ -140,7 +140,7 @@ function formatMaybePercent(value, maximumFractionDigits = 1) {
   return Number.isFinite(value) ? formatPercent(value, maximumFractionDigits) : "—";
 }
 
-function StatCard({ label, value, valueSuffix, tone = "neutral", badge, footer }) {
+function StatCard({ label, value, valueSuffix, tone = "neutral", badge, footer, loading }) {
   return (
     <div className="rounded-sm border border-border bg-card">
       <div className="space-y-2 p-4">
@@ -158,24 +158,24 @@ function StatCard({ label, value, valueSuffix, tone = "neutral", badge, footer }
                   : "text-foreground",
             )}
           >
-            {value}
+            {loading ? "Loading…" : value}
           </div>
           {valueSuffix ? (
             <div className="text-xs text-muted-foreground">{valueSuffix}</div>
           ) : null}
-          {badge ? (
+          {!loading && badge ? (
             <span className="rounded-full border border-border px-2 py-0.5 text-[11px] text-muted-foreground">
               {badge}
             </span>
           ) : null}
         </div>
-        {footer ? <div className="text-[11px] text-muted-foreground">{footer}</div> : null}
+        {!loading && footer ? <div className="text-[11px] text-muted-foreground">{footer}</div> : null}
       </div>
     </div>
   );
 }
 
-export function WalletOverviewGrid({ metrics, slices }) {
+export function WalletOverviewGrid({ metrics, slices, portfolioLoading, positionsLoading, holdingsLoading }) {
   const sliceMap = Object.fromEntries(slices.map((s) => [s.key, s]));
   const realized24h = `${formatSignedCurrency(metrics.realizedDelta24hUsd, 2)} (${formatMaybePercent(metrics.realizedDelta24hPct, 1)})`;
   const realized7d = `${formatSignedCurrency(metrics.realizedDelta7dUsd, 2)} (${formatMaybePercent(metrics.realizedDelta7dPct, 1)})`;
@@ -184,8 +184,9 @@ export function WalletOverviewGrid({ metrics, slices }) {
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
       <StatCard
         label="Total Equity"
+        loading={portfolioLoading || holdingsLoading}
         value={formatCurrency(metrics.totalEquityUsd, 2)}
-        footer={
+        footer={slices.length > 0 && (
           <div className="space-y-2">
             <div className="h-2 w-full overflow-hidden rounded-full border border-border bg-muted">
               <div className="flex h-full w-full">
@@ -200,11 +201,12 @@ export function WalletOverviewGrid({ metrics, slices }) {
               <span>Staked {sliceMap.staked?.percent.toFixed(0)}%</span>
             </div>
           </div>
-        }
+        )}
       />
 
       <StatCard
         label="Realized PnL (All Time)"
+        loading={portfolioLoading}
         value={formatSignedCurrency(metrics.realizedAllTimeUsd, 2)}
         tone={
           metrics.realizedAllTimeUsd > 0
@@ -213,7 +215,7 @@ export function WalletOverviewGrid({ metrics, slices }) {
               ? "negative"
               : "neutral"
         }
-        footer={
+        footer={metrics.realizedAllTimeUsd !== null && (
           <div className="grid grid-cols-2 gap-2 font-mono">
             <span
               className={cx(
@@ -234,13 +236,14 @@ export function WalletOverviewGrid({ metrics, slices }) {
               7d {realized7d}
             </span>
           </div>
-        }
+        )}
       />
 
       <StatCard
         label="Margin Utilization"
+        loading={portfolioLoading || positionsLoading}
         value={metrics.marginUsedPct === null ? "—" : formatPercent(metrics.marginUsedPct, 1)}
-        footer={
+        footer={metrics.marginUsedUsd !== null && (
           <div className="space-y-2">
             <div className="flex items-baseline justify-between gap-3">
               <span className="font-mono">Used {formatCurrency(metrics.marginUsedUsd, 2)}</span>
@@ -262,14 +265,15 @@ export function WalletOverviewGrid({ metrics, slices }) {
               />
             </div>
           </div>
-        }
+        )}
       />
 
       <StatCard
         label="Risk Profile"
+        loading={portfolioLoading || positionsLoading}
         value={metrics.effectiveLeverage === null ? "—" : `${metrics.effectiveLeverage.toFixed(2)}x`}
         badge={metrics.biasLabel}
-        footer={
+        footer={metrics.biasLabel && (
           <div className="space-y-2">
             <div className="flex h-2 overflow-hidden rounded-full bg-muted">
               <div className="h-full bg-profit" style={{ width: `${metrics.longPct}%` }} />
@@ -280,7 +284,7 @@ export function WalletOverviewGrid({ metrics, slices }) {
               <span>Short {metrics.shortPct.toFixed(1)}% ({metrics.shortCount})</span>
             </div>
           </div>
-        }
+        )}
       />
     </div>
   );
@@ -302,24 +306,29 @@ function EmptyState({ message }) {
   return <div className="p-6 text-center text-sm text-muted-foreground">{message}</div>;
 }
 
-function ErrorState({ message }) {
+export function WalletErrorState({ message, onRetry }) {
   return (
-    <div className="rounded-sm border border-border bg-card px-4 py-6 text-sm text-muted-foreground">
+    <div role="alert" className="rounded-sm border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
       {message}
+      {onRetry ? (
+        <button type="button" onClick={onRetry} className="ml-2 font-medium text-foreground underline">
+          Retry
+        </button>
+      ) : null}
     </div>
   );
 }
 
-export function WalletPositionsPanel({ tabs, snapshot, viewMode, onViewModeChange, error, loading }) {
-  if (error) {
-    return <ErrorState message={error} />;
-  }
-
-  if (loading && !snapshot.positions.length) {
+export function WalletPositionsPanel({ tabs, snapshot, viewMode, onViewModeChange, error, loading, onRetry }) {
+  if (error || (loading && !snapshot.positions.length)) {
     return (
       <div className="qf-positions-card">
         {tabs}
-        <EmptyState message="Loading positions..." />
+        {error ? (
+          <WalletErrorState message={error} onRetry={onRetry} />
+        ) : (
+          <EmptyState message="Loading positions..." />
+        )}
       </div>
     );
   }
@@ -349,15 +358,13 @@ export function WalletPositionsPanel({ tabs, snapshot, viewMode, onViewModeChang
               </span>
             </span>
 
-            <div className="sm:hidden">
-              <ButtonGroup
-                kind="segmented"
-                size="sm"
-                value={viewMode}
-                onChange={onViewModeChange}
-                options={POSITION_VIEW_OPTIONS}
-              />
-            </div>
+            <ButtonGroup
+              kind="segmented"
+              size="sm"
+              value={viewMode}
+              onChange={onViewModeChange}
+              options={POSITION_VIEW_OPTIONS}
+            />
           </div>
         </div>
       </div>
@@ -378,7 +385,7 @@ export function WalletPositionsPanel({ tabs, snapshot, viewMode, onViewModeChang
       {!positions.length ? (
         <EmptyState message="No open positions." />
       ) : viewMode === "cards" ? (
-        <div className="space-y-2 px-4 py-3 sm:hidden">
+        <div className="space-y-2 px-4 py-3">
           {positions.map((position) => (
             <div key={position.id} className="rounded-sm border border-border bg-card px-3 py-3">
               <div className="flex flex-col gap-3">
@@ -442,7 +449,7 @@ export function WalletPositionsPanel({ tabs, snapshot, viewMode, onViewModeChang
           ))}
         </div>
       ) : viewMode === "details" ? (
-        <div className="space-y-0 sm:hidden">
+        <div className="space-y-0">
           {positions.map((position, index) => (
             <div
               key={position.id}
@@ -557,9 +564,9 @@ export function WalletPositionsPanel({ tabs, snapshot, viewMode, onViewModeChang
   );
 }
 
-export function WalletOrdersPanel({ groups, error, loading }) {
+export function WalletOrdersPanel({ groups, error, loading, onRetry }) {
   if (error) {
-    return <ErrorState message={error} />;
+    return <WalletErrorState message={error} onRetry={onRetry} />;
   }
 
   if (loading && !groups.length) {
@@ -617,12 +624,12 @@ export function WalletOrdersPanel({ groups, error, loading }) {
   );
 }
 
-export function WalletHoldingsPanel({ snapshot, error, loading }) {
+export function WalletHoldingsPanel({ snapshot, error, loading, onRetry }) {
   if (error) {
-    return <ErrorState message={error} />;
+    return <WalletErrorState message={error} onRetry={onRetry} />;
   }
 
-  if (loading && !snapshot.holdings.length) {
+  if (loading && !snapshot?.holdings.length) {
     return <EmptyState message="Loading holdings..." />;
   }
 
@@ -737,7 +744,39 @@ function AggregateFillsToggle({ checked, onChange }) {
   );
 }
 
-export function WalletTradesPanel({ fills, twaps, error, loading }) {
+function WalletPagination({ page, totalPages, setPage }) {
+  if (totalPages <= 1) {
+    return null;
+  }
+
+  return (
+    <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-3 text-xs text-muted-foreground">
+      <span>
+        Page {formatCount(page)} of {formatCount(totalPages)}
+      </span>
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          onClick={() => setPage(page - 1)}
+          disabled={page <= 1}
+          className="rounded-sm border border-border px-3 py-1.5 font-medium text-foreground transition-colors hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          Prev
+        </button>
+        <button
+          type="button"
+          onClick={() => setPage(page + 1)}
+          disabled={page >= totalPages}
+          className="rounded-sm border border-border px-3 py-1.5 font-medium text-foreground transition-colors hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          Next
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function WalletTradesPanel({ fills, twaps, twapStatus, error, loading, onRetry }) {
   const [aggregate, setAggregate] = useState(true);
   const [coin, setCoin] = useState("all");
   const [page, setPage] = useState(1);
@@ -771,21 +810,26 @@ export function WalletTradesPanel({ fills, twaps, error, loading }) {
   const showingTo = Math.min(rangeStart + TRADES_PAGE_SIZE, filtered.length);
 
   if (error) {
-    return <ErrorState message={error} />;
+    return <WalletErrorState message={error} onRetry={onRetry} />;
   }
 
-  if (loading && !timeline.length) {
+  if (loading) {
     return <EmptyState message="Loading trades..." />;
   }
 
   return (
     <div className="rounded-sm border border-border bg-card">
+      {twapStatus?.error ? (
+        <WalletErrorState message={twapStatus.error} onRetry={twapStatus.onRetry} />
+      ) : null}
       <div className="flex flex-col gap-3 border-b border-border px-4 py-3 lg:flex-row lg:items-start lg:justify-between">
         <div className="space-y-1">
           <p className="text-sm font-medium text-foreground">Recent trades</p>
           <p className="text-xs text-muted-foreground">
             Showing {TRADES_PAGE_SIZE} trades per page (fills + TWAPs). · Fetched{" "}
-            {formatCount(summary.fillCount)} fills · {formatCount(summary.twapCount)} TWAPs
+            {formatCount(summary.fillCount)} fills · {twapStatus?.loading
+              ? "Loading TWAPs…"
+              : twapStatus?.error ? "TWAPs unavailable" : `${formatCount(summary.twapCount)} TWAPs`}
           </p>
           {summary.startTime && summary.endTime ? (
             <p className="text-xs text-muted-foreground">
@@ -895,40 +939,16 @@ export function WalletTradesPanel({ fills, twaps, error, loading }) {
             </table>
           </div>
 
-          {totalPages > 1 ? (
-            <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-3 text-xs text-muted-foreground">
-              <span>
-                Page {formatCount(safePage)} of {formatCount(totalPages)}
-              </span>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => setPage((current) => Math.max(1, current - 1))}
-                  disabled={safePage <= 1}
-                  className="rounded-sm border border-border px-3 py-1.5 font-medium text-foreground transition-colors hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  Prev
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
-                  disabled={safePage >= totalPages}
-                  className="rounded-sm border border-border px-3 py-1.5 font-medium text-foreground transition-colors hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  Next
-                </button>
-              </div>
-            </div>
-          ) : null}
+          <WalletPagination page={safePage} totalPages={totalPages} setPage={setPage} />
         </>
       )}
     </div>
   );
 }
 
-export function WalletPerformanceBreakdownPanel({ rows, error, loading }) {
+export function WalletPerformanceBreakdownPanel({ rows, error, loading, onRetry }) {
   if (error) {
-    return <ErrorState message={error} />;
+    return <WalletErrorState message={error} onRetry={onRetry} />;
   }
 
   if (loading && !rows.length) {
@@ -1012,12 +1032,12 @@ function StatisticsValue({ label, value, tone }) {
   );
 }
 
-export function WalletStatisticsPanel({ stats, error, loading }) {
+export function WalletStatisticsPanel({ stats, error, loading, onRetry }) {
   if (error) {
-    return <ErrorState message={error} />;
+    return <WalletErrorState message={error} onRetry={onRetry} />;
   }
 
-  if (loading && !stats) {
+  if (loading && !stats?.totalTrades) {
     return <EmptyState message="Loading statistics..." />;
   }
 
@@ -1111,9 +1131,17 @@ function renderWalletParty(address, currentWalletAddress) {
   );
 }
 
-export function WalletTransactionsPanel({ rows, error, loading, currentWalletAddress }) {
+const TRANSACTIONS_PAGE_SIZE = 50;
+
+export function WalletTransactionsPanel({ rows, error, loading, currentWalletAddress, onRetry }) {
+  const [page, setPage] = useState(1);
+  const totalPages = Math.max(1, Math.ceil(rows.length / TRANSACTIONS_PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const start = (safePage - 1) * TRANSACTIONS_PAGE_SIZE;
+  const pageRows = rows.slice(start, start + TRANSACTIONS_PAGE_SIZE);
+
   if (error) {
-    return <ErrorState message={error} />;
+    return <WalletErrorState message={error} onRetry={onRetry} />;
   }
 
   if (loading && !rows.length) {
@@ -1121,7 +1149,12 @@ export function WalletTransactionsPanel({ rows, error, loading, currentWalletAdd
   }
 
   return (
-    <PanelShell title="Transactions" description={`Showing ${formatCount(rows.length)} non-funding ledger updates.`}>
+    <PanelShell
+      title="Transactions"
+      description={rows.length
+        ? `Showing ${formatCount(start + 1)}–${formatCount(start + pageRows.length)} of ${formatCount(rows.length)} non-funding ledger updates.`
+        : null}
+    >
       {!rows.length ? (
         <EmptyState message="No transactions available." />
       ) : (
@@ -1139,7 +1172,7 @@ export function WalletTransactionsPanel({ rows, error, loading, currentWalletAdd
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
+              {pageRows.map((row) => (
                 <tr key={row.id} className="border-b border-border/60 text-foreground last:border-b-0">
                   <td className="px-4 py-3 text-muted-foreground">
                     <div className="flex flex-col">
@@ -1164,7 +1197,9 @@ export function WalletTransactionsPanel({ rows, error, loading, currentWalletAdd
                   <td className="px-4 py-3 font-mono">{row.token}</td>
                   <td className="px-4 py-3 text-right font-mono">
                     {formatQuantity(row.amount)}
-                    {row.usdValue ? ` (${formatCurrency(row.usdValue, 2)})` : ""}
+                    {Number.isFinite(row.usdValue) && !(row.token === "USDC" && row.amount === row.usdValue)
+                      ? ` (${formatCurrency(row.usdValue, 2)})`
+                      : ""}
                   </td>
                 </tr>
               ))}
@@ -1172,13 +1207,14 @@ export function WalletTransactionsPanel({ rows, error, loading, currentWalletAdd
           </table>
         </div>
       )}
+      <WalletPagination page={safePage} totalPages={totalPages} setPage={setPage} />
     </PanelShell>
   );
 }
 
-export function WalletNotionalDeltasPanel({ payload, error, loading }) {
+export function WalletNotionalDeltasPanel({ payload, error, loading, onRetry }) {
   if (error) {
-    return <ErrorState message={error} />;
+    return <WalletErrorState message={error} onRetry={onRetry} />;
   }
 
   if (loading && !payload?.deltas?.length) {

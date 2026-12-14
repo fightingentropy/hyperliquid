@@ -1,6 +1,9 @@
 import { isTrackedLiquidationSymbol } from "../lib/liquidationSymbols.js";
 
 // Read side of the liquidation map: serves what workers/liq-sweeper wrote to D1.
+// Allow two nominal five-minute passes even if a wallet read fails. This check
+// is independent of the sweeper's periodic database cleanup.
+const POSITION_WINDOW_MINUTES = 10;
 
 const JSON_HEADERS = {
   "Content-Type": "application/json; charset=utf-8",
@@ -19,6 +22,7 @@ function errorResponse(code, message, status, headers = {}, method = "GET") {
 }
 
 function toNumber(value) {
+  if (value == null || value === "") return null;
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
 }
@@ -36,7 +40,7 @@ function decodeCoin(rawCoin) {
   }
 }
 
-export async function handleLiquidationRequest(request, { coin: rawCoin, db }) {
+export async function handleLiquidationRequest(request, { coin: rawCoin, db, now = Date.now }) {
   const method = request.method;
 
   if (method !== "GET" && method !== "HEAD") {
@@ -51,7 +55,7 @@ export async function handleLiquidationRequest(request, { coin: rawCoin, db }) {
   const unavailable = () =>
     errorResponse(
       "liquidations_unavailable",
-      "Liquidation data is not available yet: the liquidation sweeper has not written any data. Apply migration 0002 and deploy hl-liquidation-sweeper, then retry in a few minutes.",
+      `Liquidation data for ${coin} is temporarily unavailable. Try again in a few minutes.`,
       503,
       { "Retry-After": "60" },
       method,
@@ -61,18 +65,23 @@ export async function handleLiquidationRequest(request, { coin: rawCoin, db }) {
     return unavailable();
   }
 
+  const cutoff = now() - POSITION_WINDOW_MINUTES * 60_000;
   let results;
   try {
     results = await db.batch([
       db.prepare("SELECT mid, updated_at FROM liq_prices WHERE coin = ?1").bind(coin),
       db
         .prepare(
-          "SELECT liquidation_px, size, position_usd, snapshot_time FROM liq_positions WHERE coin = ?1 ORDER BY liquidation_px ASC",
+          "SELECT liquidation_px, size, position_usd, snapshot_time FROM liq_positions WHERE coin = ?1 AND snapshot_time >= ?2 ORDER BY liquidation_px ASC",
         )
-        .bind(coin),
+        .bind(coin, cutoff),
       db.prepare(
-        "SELECT key, value FROM liq_meta WHERE key IN ('wallets_total', 'last_full_cycle_at')",
+        "SELECT key, value FROM liq_meta WHERE key IN ('wallets_total', 'last_full_cycle_at', 'sampled_at', 'last_error')",
       ),
+      db.prepare(
+        `SELECT (SELECT COUNT(*) FROM json_each(liq_meta.value) WHERE value >= ?1) AS checked
+         FROM liq_meta WHERE key = 'wallet_snapshot_times' AND json_valid(value)`,
+      ).bind(cutoff),
     ]);
   } catch {
     // Most likely migration 0002 has not been applied to this database yet.
@@ -101,6 +110,10 @@ export async function handleLiquidationRequest(request, { coin: rawCoin, db }) {
       asOf: toNumber(price.updated_at),
       source: "Hyperliquid",
       walletsTracked: toNumber(meta.get("wallets_total")),
+      walletsChecked: toNumber(results[3]?.results?.[0]?.checked),
+      positionWindowMinutes: POSITION_WINDOW_MINUTES,
+      sampledAt: toNumber(meta.get("sampled_at")),
+      sweepDelayed: Boolean(meta.get("last_error")),
       lastFullCycleAt: toNumber(meta.get("last_full_cycle_at")),
     },
     200,

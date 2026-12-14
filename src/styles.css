@@ -63,7 +63,8 @@ body {
   position: relative;
   width: var(--qf-sidebar-width);
   flex-shrink: 0;
-  overflow: hidden;
+  /* Keep the inner sticky navigation anchored to the page on long views. */
+  overflow: clip;
   contain: layout paint;
   border-right: 1px solid color-mix(in oklab, var(--sidebar-border) 92%, transparent);
   background: var(--sidebar);
@@ -163,6 +164,10 @@ body {
   height: 100%;
   width: 100%;
   object-fit: contain;
+}
+
+:root[data-theme="light"] :is(.qf-brand__logo, .qf-hype-logo) {
+  filter: brightness(0);
 }
 
 .qf-brand__wordmark {
@@ -308,19 +313,12 @@ body {
   color: var(--muted-foreground);
 }
 
-.qf-nav-chevron {
-  width: 1rem;
-  height: 1rem;
-  flex-shrink: 0;
-  color: var(--muted-foreground);
-}
-
 .qf-nav-icon.is-active {
   color: var(--primary);
 }
 
 .qf-nav-icon.is-inactive {
-  color: #a1a1aa;
+  color: var(--muted-foreground);
   opacity: 1;
 }
 
@@ -359,7 +357,7 @@ body {
   justify-content: space-between;
   gap: 1rem;
   border-bottom: 1px solid var(--border);
-  background: rgba(18, 18, 21, 0.95);
+  background: color-mix(in oklab, var(--background) 45%, var(--card) 50%);
   padding: 0 1.5rem;
   backdrop-filter: blur(16px);
 }
@@ -769,6 +767,7 @@ body {
 }
 
 .qf-rs-panel__surface {
+  --qf-rs-ranking-width: 24rem;
   position: relative;
   overflow: hidden;
   background: var(--card);
@@ -795,22 +794,28 @@ body {
   left: 1rem;
   z-index: 1;
   display: grid;
-  width: min(22rem, calc(100% - 3rem));
+  width: min(var(--qf-rs-ranking-width), calc(100% - 3rem));
+  max-height: calc(100% - 4rem);
+  overflow-y: auto;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-template-rows: repeat(var(--qf-rs-rows, 1), auto);
   grid-auto-flow: column;
   gap: 0.3rem 1rem;
 }
 
+.qf-rs-ranking:is(:hover, :has(:focus-visible)) {
+  background: color-mix(in oklab, var(--card) 80%, transparent);
+}
+
+.qf-rs-ranking[hidden] {
+  display: none;
+}
+
 .qf-rs-ranking__item {
   display: flex;
   min-width: 0;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
   border-radius: 0.4rem;
-  padding: 0.2rem 0.3rem;
-  text-align: left;
   transition:
     background-color 0.15s ease,
     color 0.15s ease;
@@ -824,9 +829,74 @@ body {
   background: color-mix(in oklab, var(--primary) 12%, transparent);
 }
 
+.qf-rs-ranking__benchmark {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.3rem;
+  padding: 0.2rem 0.3rem;
+  text-align: left;
+}
+
+.qf-rs-ranking__item.is-hidden .qf-rs-ranking__benchmark {
+  opacity: 0.6;
+  text-decoration: line-through;
+}
+
+.qf-rs-ranking__visibility {
+  display: grid;
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  place-items: center;
+  border-radius: 0.3rem;
+  color: var(--muted-foreground);
+  opacity: 0.65;
+}
+
+.qf-rs-ranking__item:is(:hover, :focus-within, .is-hidden) .qf-rs-ranking__visibility {
+  opacity: 1;
+}
+
+.qf-rs-ranking__visibility:is(:hover, :focus-visible) {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.qf-rs-ranking button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
 .qf-rs-panel__chart {
   position: relative;
   z-index: 0;
+}
+
+.qf-rs-panel__empty {
+  display: grid;
+  min-height: 40rem;
+  padding: 1.5rem;
+  place-items: center;
+  text-align: center;
+}
+
+.qf-rs-panel__benchmark {
+  width: fit-content;
+  margin: 0.75rem 1rem 0 auto;
+  padding: 0.3rem 0.6rem;
+  border-radius: 0.3rem;
+  background: #0875b9;
+  color: white;
+  font: 500 0.8rem var(--font-mono);
+}
+
+@media (min-width: 1025px) {
+  .qf-rs-ranking:not([hidden]) + .qf-rs-panel__chart .qf-rs-panel__empty {
+    margin-left: calc(var(--qf-rs-ranking-width) + 1rem);
+  }
 }
 
 .qf-liquidation-chart {
@@ -1093,15 +1163,32 @@ body {
   .qf-rs-ranking {
     position: static;
     width: 100%;
+    max-height: none;
     padding: 1rem 1rem 0;
+  }
+
+  .qf-rs-ranking__visibility {
+    width: 2rem;
+    height: 2rem;
   }
 
   .qf-rs-panel__surface::before {
     display: none;
   }
 
+  .qf-rs-panel__empty {
+    min-height: 8rem;
+  }
+
   .qf-liquidation-chart {
     height: 28rem !important;
+  }
+}
+
+@media (max-width: 440px) {
+  .qf-rs-ranking {
+    padding: 0.75rem 0.5rem 0;
+    column-gap: 0.25rem;
   }
 }
 

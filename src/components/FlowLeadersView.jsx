@@ -16,7 +16,7 @@ import {
 } from "../lib/flowLeaders";
 import { formatCompactCurrency, formatCompactSignedCurrency, formatCount } from "../lib/formatters";
 import { ASSET_OPTIONS, MARKET_FLOW_MARKETS } from "../lib/marketFlow";
-import { buildLiquidationWatch, buildPositioning, buildWalletSnapshot, describeCoin, walletDisplayName } from "../lib/trackedWallets";
+import { buildLiquidationWatch, buildPositioning, describeCoin, walletDisplayName } from "../lib/trackedWallets";
 import MetricCard from "./MetricCard";
 import { BUY_COLOR, ChartLegend, PositioningChart, SELL_COLOR } from "./TrackedWalletCharts";
 import { Chip, EmptyNote, LiquidationTable, Panel, SignalList, WalletLink, signedClass } from "./TrackedWalletUi";
@@ -178,7 +178,10 @@ export default function FlowLeadersView({ myWallets, addWallet }) {
   const leaderWallets = useMemo(() => leaders.map((leader) => ({ address: leader.address, label: leader.label })), [leaders]);
   const data = useTrackedWalletData(leaderWallets, { mode: "positions" });
   const tracked = useMemo(() => new Set(ownLabels.keys()), [ownLabels]);
-  const failed = useMemo(() => new Set(Object.keys(data.failed)), [data.failed]);
+  const failed = useMemo(
+    () => new Set(data.error ? leaders.map((leader) => leader.address) : Object.keys(data.failed)),
+    [data.error, data.failed, leaders],
+  );
 
   const analysis = useMemo(() => {
     const pricing = data.pricing;
@@ -188,14 +191,7 @@ export default function FlowLeadersView({ myWallets, addWallet }) {
       for (const leader of leaders) {
         const raw = data.byAddress[leader.address];
         if (!raw) continue;
-        const snapshot = buildWalletSnapshot({
-          wallet: { address: leader.address, label: leader.label },
-          clearinghouseEntries: raw.clearinghouseEntries,
-          spotState: raw.spotState,
-          stakingSummary: null,
-          spotMetaAndAssetCtxs: pricing.spotMetaAndAssetCtxs,
-          hypeMid: pricing.hypeMid,
-        });
+        const snapshot = { ...raw.snapshot, wallet: leader };
         snapshots.set(leader.address, snapshot);
         exposures.set(leader.address, assetExposure({ snapshot, spotState: raw.spotState, prices: pricing.prices, symbol }));
       }
@@ -245,11 +241,14 @@ export default function FlowLeadersView({ myWallets, addWallet }) {
   const { progress } = data;
   const loadingLeaders = batchResource.isLoading && !batchResource.data;
   const hasSnapshots = analysis.snapshots.size > 0;
+  const loadingPositions = loadingLeaders || (!hasSnapshots && !progress.done);
   const statusText = loadingLeaders
     ? "Loading leaders…"
-    : progress.done
-      ? `${progress.loaded} of ${progress.total} wallets loaded${progress.failed ? ` · ${progress.failed} failed` : ""}`
-      : `Loading positions ${progress.loaded} of ${progress.total}…`;
+    : batchResource.error || data.error
+      ? "Reload failed"
+      : progress.done
+        ? `${progress.loaded} of ${progress.total} wallets loaded`
+        : `Loading positions ${progress.loaded} of ${progress.total}…`;
 
   const onTrack = (leader) =>
     addWallet(leader.address, leader.label ?? `Top ${symbol} ${leader.cohort} (${windowValue})`);
@@ -283,7 +282,7 @@ export default function FlowLeadersView({ myWallets, addWallet }) {
               setRefreshToken((token) => token + 1);
               data.refresh();
             }}
-            disabled={!progress.done}
+            disabled={loadingLeaders || !progress.done}
             className="flex items-center gap-1 rounded-sm px-2 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
           >
             <RefreshCw className="size-3.5" />
@@ -292,31 +291,33 @@ export default function FlowLeadersView({ myWallets, addWallet }) {
         </div>
       </div>
 
-      {batchResource.error ? (
-        <div className="rounded-sm border border-border bg-card p-4 text-sm text-muted-foreground">
-          Couldn&apos;t load Market Flow leaders: {batchResource.error.message}
+      {batchResource.error || data.error || progress.failed > 0 ? (
+        <div role="status" className="rounded-sm border border-border bg-card p-4 text-sm text-muted-foreground">
+          {batchResource.error || data.error
+            ? `Could not load ${batchResource.error ? "Market Flow leaders" : "market prices"}. ${(batchResource.error ?? data.error).message}`
+            : `Position totals exclude ${progress.failed} wallet${progress.failed === 1 ? "" : "s"} that failed to load.`}
         </div>
       ) : null}
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
-        <MetricCard label={`Top buyers net · ${windowValue}`} value={formatCompactSignedCurrency(analysis.buyersNet)} tone="positive" loading={loadingLeaders} />
-        <MetricCard label={`Top sellers net · ${windowValue}`} value={formatCompactSignedCurrency(analysis.sellersNet)} tone="negative" loading={loadingLeaders} />
+        <MetricCard label={`Top buyers net · ${windowValue}`} value={batchResource.data ? formatCompactSignedCurrency(analysis.buyersNet) : "—"} tone="positive" loading={loadingLeaders} />
+        <MetricCard label={`Top sellers net · ${windowValue}`} value={batchResource.data ? formatCompactSignedCurrency(analysis.sellersNet) : "—"} tone="negative" loading={loadingLeaders} />
         <MetricCard
           label={`Buyers net long ${symbol}`}
-          value={`${analysis.buyersLong} of ${analysis.buyers.length}`}
-          loading={!hasSnapshots}
+          value={analysis.cohortLoaded.buyer ? `${analysis.buyersLong} of ${analysis.cohortLoaded.buyer}` : "—"}
+          loading={loadingPositions}
         />
         <MetricCard
           label={`Sellers net short ${symbol}`}
-          value={`${analysis.sellersShort} of ${analysis.sellers.length}`}
-          loading={!hasSnapshots}
+          value={analysis.cohortLoaded.seller ? `${analysis.sellersShort} of ${analysis.cohortLoaded.seller}` : "—"}
+          loading={loadingPositions}
         />
-        <MetricCard label="Leaders' equity" value={formatCompactCurrency(analysis.equityUsd)} loading={!hasSnapshots} />
-        <MetricCard label="Two-sided traders" value={`${analysis.twoSided} / ${leaders.length}`} loading={loadingLeaders} />
+        <MetricCard label="Leaders' equity" value={hasSnapshots ? formatCompactCurrency(analysis.equityUsd) : "—"} loading={loadingPositions} />
+        <MetricCard label="Two-sided traders" value={leaders.length ? `${analysis.twoSided} / ${leaders.length}` : "—"} loading={loadingLeaders} />
       </div>
 
       <Panel title="What they're doing" subtitle={`Read from their ${market.label} flow over ${windowValue} and their positions right now.`}>
-        <SignalList signals={hasSnapshots ? analysis.signals : []} emptyText={loadingLeaders ? "Loading leaders…" : "Loading positions…"} />
+        <SignalList signals={hasSnapshots ? analysis.signals : []} emptyText={loadingPositions ? statusText : "No signals available."} />
       </Panel>
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -334,9 +335,9 @@ export default function FlowLeadersView({ myWallets, addWallet }) {
               <PositioningChart rows={analysis.positioningByCohort[cohort].slice(0, COHORT_CHART_ROWS)} />
             ) : (
               <EmptyNote>
-                {progress.done || analysis.cohortLoaded[cohort] === analysis[cohort === "buyer" ? "buyers" : "sellers"].length
-                  ? "No open perp positions."
-                  : "Loading positions…"}
+                {loadingLeaders || !progress.done
+                  ? "Loading positions…"
+                  : analysis.cohortLoaded[cohort] ? "No open perp positions." : "No positions data available."}
               </EmptyNote>
             )}
           </Panel>

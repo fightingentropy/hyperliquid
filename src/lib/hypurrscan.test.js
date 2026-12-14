@@ -245,6 +245,17 @@ describe("reconcileActiveTwaps", () => {
     expect(state.activeByHash.size).toBe(0);
   });
 
+  it("releases old cancellation hashes without reviving replayed orders", () => {
+    const order = entry({ hash: "cancelled", time: now, m: 30 });
+    let state = reconcileActiveTwaps(createTwapTrackerState(), [{ ...order, ended: true }], now);
+    state = reconcileActiveTwaps(state, [order], now + 60_000);
+    expect(state.activeByHash.size).toBe(0);
+    expect(state.endedHashes.size).toBe(1);
+    state = reconcileActiveTwaps(state, [], now + 30 * 60_000);
+    expect(state.endedHashes.size).toBe(0);
+    expect(reconcileActiveTwaps(state, [order], now + 31 * 60_000).activeByHash.size).toBe(0);
+  });
+
   it("ignores malformed entries", () => {
     const state = reconcileActiveTwaps(
       createTwapTrackerState(),

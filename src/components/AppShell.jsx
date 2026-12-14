@@ -4,7 +4,6 @@ import {
   BookOpen,
   Check,
   ChevronDown,
-  ChevronRight,
   Compass,
   Copy,
   ExternalLink,
@@ -21,13 +20,13 @@ import {
   Users,
   Users2,
   Wallet,
-  Wrench,
   X,
 } from "lucide-react";
 import { Link, NavLink, Outlet, matchPath, useLocation } from "react-router-dom";
 import { cx } from "../lib/cx";
 import { readStorageItem, writeStorageItem } from "../lib/safeStorage";
 import { useWallets } from "../hooks/useWallets";
+import { saveTheme } from "../lib/theme";
 import WalletFormModal from "./WalletFormModal";
 
 const SIDEBAR_COLLAPSE_STORAGE_KEY = "qf-sidebar-collapsed";
@@ -70,7 +69,7 @@ const NAV_SECTIONS = [
         label: "Explorer",
         path: "/explorer",
         icon: Compass,
-        subtitle: "Search addresses and transactions",
+        subtitle: "Look up a wallet by address",
       },
       {
         label: "Market Flow",
@@ -118,7 +117,7 @@ const NAV_SECTIONS = [
         label: "Wallets",
         path: "/wallets",
         icon: Wallet,
-        subtitle: "Holdings and flows",
+        subtitle: "Saved and featured wallets",
       },
       {
         label: "Tracked Wallets",
@@ -131,13 +130,6 @@ const NAV_SECTIONS = [
         path: "/token-analytics",
         icon: PieChart,
         subtitle: "Distribution insights",
-      },
-      {
-        label: "Toolbox",
-        path: "/toolbox",
-        icon: Wrench,
-        subtitle: "Strategy simulators and analyses",
-        expandable: true,
       },
     ],
   },
@@ -249,9 +241,6 @@ function NavItem({ collapsed, item, onNavigate }) {
               <span className="qf-nav-subtitle">{item.subtitle}</span>
             ) : null}
           </div>
-          {item.expandable ? (
-            <ChevronRight className="qf-nav-chevron" aria-hidden="true" />
-          ) : null}
         </>
       )}
     </NavLink>
@@ -271,17 +260,12 @@ function ThemeToggleButton() {
     if (typeof document === "undefined") {
       return false;
     }
-    return document.documentElement.classList.contains("light");
+    return document.documentElement.dataset.theme === "light";
   });
 
   const toggle = () => {
-    setIsLight((value) => {
-      const next = !value;
-      if (typeof document !== "undefined") {
-        document.documentElement.classList.toggle("light", next);
-      }
-      return next;
-    });
+    saveTheme(isLight ? "dark" : "light");
+    setIsLight(!isLight);
   };
 
   return (
@@ -290,7 +274,8 @@ function ThemeToggleButton() {
       className="qf-sidebar-toggle"
       onClick={toggle}
       aria-label="Toggle theme"
-      title="Toggle theme"
+      aria-pressed={isLight}
+      title={isLight ? "Switch to dark mode" : "Switch to light mode"}
     >
       {isLight ? <Sun className="size-5" /> : <Moon className="size-5" />}
     </button>
@@ -311,12 +296,8 @@ export default function AppShell() {
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const pageHeader = useMemo(() => resolvePageHeader(location.pathname), [location.pathname]);
 
-  const { addWallet, customWallets } = useWallets();
-  const walletIsPinned = pageHeader.walletAddress
-    ? customWallets.some(
-        (wallet) => wallet.address.toLowerCase() === pageHeader.walletAddress.toLowerCase(),
-      )
-    : false;
+  const { addWallet, isSaved } = useWallets();
+  const walletIsPinned = isSaved(pageHeader.walletAddress);
 
   useEffect(() => {
     setSidebarOpen(false);

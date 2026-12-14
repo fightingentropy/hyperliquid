@@ -23,16 +23,6 @@ function formatVolume(value) {
   }).format(value);
 }
 
-function uniqueSymbols(symbols) {
-  return Array.from(
-    new Set(
-      symbols
-        .map((symbol) => String(symbol ?? "").trim().toUpperCase())
-        .filter(Boolean),
-    ),
-  );
-}
-
 function filterMarketsByScope(markets, marketScope) {
   if (marketScope === "crypto") {
     return markets.filter((market) => market.marketType === "crypto");
@@ -46,7 +36,6 @@ function filterMarketsByScope(markets, marketScope) {
 }
 
 export default function RelativeStrengthConfigModal({
-  open,
   markets,
   marketScope,
   benchmarkSymbol,
@@ -59,27 +48,13 @@ export default function RelativeStrengthConfigModal({
   const titleId = useId();
   const [draftScope, setDraftScope] = useState(marketScope);
   const [draftBenchmark, setDraftBenchmark] = useState(benchmarkSymbol);
-  const [draftSymbols, setDraftSymbols] = useState(() => new Set());
+  const [draftSymbols, setDraftSymbols] = useState(() => {
+    const initialSymbols = selectedSymbols?.length ? selectedSymbols : activeSymbols;
+    return new Set([...initialSymbols, benchmarkSymbol].map((symbol) => symbol.toUpperCase()));
+  });
   const [search, setSearch] = useState("");
 
   useEffect(() => {
-    if (!open) {
-      return;
-    }
-
-    const initialSymbols = selectedSymbols?.length ? selectedSymbols : activeSymbols;
-
-    setDraftScope(marketScope);
-    setDraftBenchmark(benchmarkSymbol);
-    setDraftSymbols(new Set(uniqueSymbols([...initialSymbols, benchmarkSymbol])));
-    setSearch("");
-  }, [activeSymbols, benchmarkSymbol, marketScope, open, selectedSymbols]);
-
-  useEffect(() => {
-    if (!open) {
-      return undefined;
-    }
-
     const handleKeyDown = (event) => {
       if (event.key === "Escape") {
         event.preventDefault();
@@ -89,24 +64,22 @@ export default function RelativeStrengthConfigModal({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose, open]);
+  }, [onClose]);
 
   const scopedMarkets = useMemo(
     () => filterMarketsByScope(markets, draftScope),
     [draftScope, markets],
   );
-  const scopedSymbolSet = useMemo(
-    () => new Set(scopedMarkets.map((market) => market.symbol)),
+  const scopedSymbolsByKey = useMemo(
+    () => new Map(scopedMarkets.map(({ symbol }) => [symbol.toUpperCase(), symbol])),
     [scopedMarkets],
   );
-  const fallbackBenchmark = scopedSymbolSet.has(DEFAULT_RELATIVE_STRENGTH_FOCUS)
+  const fallbackBenchmark = scopedSymbolsByKey.has(DEFAULT_RELATIVE_STRENGTH_FOCUS)
     ? DEFAULT_RELATIVE_STRENGTH_FOCUS
     : scopedMarkets.find((market) => !isRelativeStrengthAutoExcluded(market.symbol))?.symbol ??
       scopedMarkets[0]?.symbol ??
       "";
-  const benchmarkValue = scopedSymbolSet.has(draftBenchmark)
-    ? draftBenchmark
-    : fallbackBenchmark;
+  const benchmarkValue = scopedSymbolsByKey.get(draftBenchmark.toUpperCase()) ?? fallbackBenchmark;
   const normalizedSearch = search.trim().toLowerCase();
   const filteredMarkets = normalizedSearch
     ? scopedMarkets.filter((market) =>
@@ -115,13 +88,12 @@ export default function RelativeStrengthConfigModal({
           .includes(normalizedSearch),
       )
     : scopedMarkets;
-  const selectedCount = new Set([...draftSymbols, benchmarkValue].filter(Boolean)).size;
-
-  if (!open) {
-    return null;
-  }
+  const scopedSymbols = [...new Set([...draftSymbols, benchmarkValue.toUpperCase()])]
+    .map((key) => scopedSymbolsByKey.get(key))
+    .filter(Boolean);
 
   const toggleSymbol = (symbol) => {
+    const key = symbol.toUpperCase();
     if (symbol === benchmarkValue) {
       return;
     }
@@ -129,10 +101,10 @@ export default function RelativeStrengthConfigModal({
     setDraftSymbols((previous) => {
       const next = new Set(previous);
 
-      if (next.has(symbol)) {
-        next.delete(symbol);
+      if (next.has(key)) {
+        next.delete(key);
       } else {
-        next.add(symbol);
+        next.add(key);
       }
 
       return next;
@@ -142,24 +114,20 @@ export default function RelativeStrengthConfigModal({
   const selectVisible = () => {
     setDraftSymbols((previous) => {
       const next = new Set(previous);
-      filteredMarkets.forEach((market) => next.add(market.symbol));
+      filteredMarkets.forEach((market) => next.add(market.symbol.toUpperCase()));
       return next;
     });
   };
 
   const clearSelection = () => {
-    setDraftSymbols(new Set(benchmarkValue ? [benchmarkValue] : []));
+    setDraftSymbols(new Set(benchmarkValue ? [benchmarkValue.toUpperCase()] : []));
   };
 
   const applyCustomModel = () => {
-    const scopedSymbols = [...draftSymbols, benchmarkValue].filter((symbol) =>
-      scopedSymbolSet.has(symbol),
-    );
-
     onApply({
       marketScope: draftScope,
       benchmarkSymbol: benchmarkValue,
-      selectedSymbols: uniqueSymbols(scopedSymbols),
+      selectedSymbols: scopedSymbols,
     });
     onClose();
   };
@@ -234,7 +202,7 @@ export default function RelativeStrengthConfigModal({
                 value={benchmarkValue}
                 onChange={(event) => {
                   setDraftBenchmark(event.target.value);
-                  setDraftSymbols((previous) => new Set([...previous, event.target.value]));
+                  setDraftSymbols((previous) => new Set([...previous, event.target.value.toUpperCase()]));
                 }}
                 disabled={!scopedMarkets.length}
                 className="h-10 w-full rounded-sm border border-border bg-background px-3 text-sm text-foreground outline-none transition focus:border-ring disabled:opacity-60"
@@ -252,7 +220,7 @@ export default function RelativeStrengthConfigModal({
                 Selected
               </p>
               <p className="mt-2 font-mono text-2xl font-light text-foreground">
-                {selectedCount}
+                {scopedSymbols.length}
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
                 {selectedSymbols?.length ? "Custom model" : "Auto model until applied"}
@@ -302,7 +270,7 @@ export default function RelativeStrengthConfigModal({
               <div className="grid grid-cols-1 gap-1 md:grid-cols-2">
                 {filteredMarkets.map((market) => {
                   const isBenchmark = market.symbol === benchmarkValue;
-                  const checked = isBenchmark || draftSymbols.has(market.symbol);
+                  const checked = isBenchmark || draftSymbols.has(market.symbol.toUpperCase());
 
                   return (
                     <label
@@ -359,7 +327,7 @@ export default function RelativeStrengthConfigModal({
           <button
             type="button"
             onClick={applyCustomModel}
-            disabled={!benchmarkValue || selectedCount === 0}
+            disabled={!benchmarkValue || scopedSymbols.length === 0}
             className="h-10 rounded-sm bg-primary px-4 text-sm font-medium text-primary-foreground transition disabled:cursor-not-allowed disabled:opacity-60"
           >
             Apply model

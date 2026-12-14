@@ -28,6 +28,10 @@ describe("fetchLiquidationMap", () => {
         asOf: 1_800_000_060_000,
         source: "Hyperliquid",
         walletsTracked: 1040,
+        walletsChecked: 975,
+        sampledAt: 1_799_000_000_000,
+        positionWindowMinutes: 10,
+        sweepDelayed: true,
         lastFullCycleAt: null,
       }),
     );
@@ -46,6 +50,10 @@ describe("fetchLiquidationMap", () => {
       asOf: 1_800_000_060_000,
       source: "Hyperliquid",
       walletsTracked: 1040,
+      walletsChecked: 975,
+      sampledAt: 1_799_000_000_000,
+      positionWindowMinutes: 10,
+      sweepDelayed: true,
       lastFullCycleAt: null,
     });
   });

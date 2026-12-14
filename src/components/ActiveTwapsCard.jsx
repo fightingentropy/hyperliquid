@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { Link } from "react-router-dom";
 import { cx } from "../lib/cx";
-import { formatCurrency, shortAddress } from "../lib/formatters";
+import { shortAddress } from "../lib/formatters";
 import { twapRemainingFraction } from "../lib/hypurrscan";
 import ButtonGroup from "./ButtonGroup";
 import TokenMark from "./TokenMark";
@@ -16,19 +16,22 @@ const SEGMENT_OPTIONS = [
   { value: "hip3", label: "HIP-3" },
 ];
 
-function formatAmount(value) {
-  if (!Number.isFinite(value)) {
-    return "—";
-  }
+const ROW_HEIGHT = 44;
+const MAX_HEIGHT = 520;
+const OVERSCAN = 4;
+const ROWS_PER_VIEW = Math.ceil(MAX_HEIGHT / ROW_HEIGHT);
+const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+const quantities = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
+const smallQuantities = new Intl.NumberFormat("en-US", { maximumFractionDigits: 4 });
 
-  return new Intl.NumberFormat("en-US", {
-    maximumFractionDigits: value < 1 ? 4 : 2,
-  }).format(value);
+function formatAmount(value) {
+  if (!Number.isFinite(value)) return "—";
+  return (value < 1 ? smallQuantities : quantities).format(value);
 }
 
-function TwapRow({ row }) {
+function TwapRow({ row, index }) {
   return (
-    <tr className="border-b border-border/60 last:border-b-0">
+    <tr aria-rowindex={index + 2} style={{ height: ROW_HEIGHT }} className="border-b border-border/60 last:border-b-0">
       <td className="px-4 py-2.5">
         <span
           className={cx(
@@ -40,7 +43,7 @@ function TwapRow({ row }) {
         </span>
       </td>
       <td className="px-4 py-2.5 text-right font-mono tabular-nums text-foreground">
-        {row.remainingValue === null ? "—" : formatCurrency(row.remainingValue, 2)}
+        {row.remainingValue === null ? "—" : dollars.format(row.remainingValue)}
       </td>
       <td className="px-4 py-2.5">
         <span className="flex items-center gap-2">
@@ -62,18 +65,53 @@ function TwapRow({ row }) {
   );
 }
 
+function Spacer({ count }) {
+  if (!count) return null;
+  return (
+    <tr aria-hidden="true" style={{ height: count * ROW_HEIGHT }}>
+      <td colSpan={5} />
+    </tr>
+  );
+}
+
 // The Active TWAPs table from hypurrscan.io/dashboard: every running TWAP
 // order network-wide, separated by market segment. The value column shows the
 // notional still left to execute and counts down as orders fill.
 export default function ActiveTwapsCard({ rows, loading, error }) {
   const [segment, setSegment] = useState("all");
   const [sortDirection, setSortDirection] = useState("desc");
+  const viewport = useRef(null);
+  const [firstRow, setFirstRow] = useState(0);
+  const scrollToTop = () => {
+    viewport.current.scrollTop = 0;
+    setFirstRow(0);
+  };
 
-  // Re-tick once a second so remaining values count down live.
+  // Order values only need to tick when the table is on screen.
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    const intervalId = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(intervalId);
+    let inView = true;
+    let timer;
+    const tick = () => setNow(Date.now());
+    const syncTimer = () => {
+      window.clearInterval(timer);
+      if (!document.hidden && inView) {
+        tick();
+        timer = window.setInterval(tick, 1000);
+      }
+    };
+    const observer = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver(([entry]) => {
+      inView = entry.isIntersecting;
+      syncTimer();
+    });
+    observer?.observe(viewport.current);
+    document.addEventListener("visibilitychange", syncTimer);
+    syncTimer();
+    return () => {
+      observer?.disconnect();
+      document.removeEventListener("visibilitychange", syncTimer);
+      window.clearInterval(timer);
+    };
   }, []);
 
   const hasData = Array.isArray(rows);
@@ -82,7 +120,7 @@ export default function ActiveTwapsCard({ rows, loading, error }) {
     const direction = sortDirection === "asc" ? 1 : -1;
 
     return (rows ?? [])
-      .filter((row) => segment === "all" || row.segment === segment)
+      .filter((row) => row.end > now && (segment === "all" || row.segment === segment))
       .map((row) => ({
         ...row,
         remainingValue: row.value === null ? null : row.value * twapRemainingFraction(row, now),
@@ -96,6 +134,9 @@ export default function ActiveTwapsCard({ rows, loading, error }) {
         return (left.remainingValue - right.remainingValue) * direction;
       });
   }, [rows, segment, sortDirection, now]);
+
+  const start = Math.max(0, Math.min(firstRow, visibleRows.length - ROWS_PER_VIEW) - OVERSCAN);
+  const end = Math.min(visibleRows.length, start + ROWS_PER_VIEW + 2 * OVERSCAN);
 
   const caption = error
     ? "Unable to load TWAP data."
@@ -120,22 +161,31 @@ export default function ActiveTwapsCard({ rows, loading, error }) {
           size="sm"
           options={SEGMENT_OPTIONS}
           value={segment}
-          onChange={setSegment}
+          onChange={(value) => {
+            setSegment(value);
+            scrollToTop();
+          }}
         />
       </div>
 
-      <div className="max-h-[520px] flex-1 overflow-y-auto border-t border-border">
-        <table className="w-full min-w-[560px] text-sm">
+      <div
+        ref={viewport}
+        style={{ maxHeight: MAX_HEIGHT }}
+        onScroll={(event) => setFirstRow(Math.floor(event.currentTarget.scrollTop / ROW_HEIGHT))}
+        className="flex-1 overflow-y-auto border-t border-border"
+      >
+        <table className="w-full min-w-[560px] whitespace-nowrap text-sm" aria-rowcount={visibleRows.length + 1}>
           <thead className="sticky top-0 bg-card text-left text-xs uppercase tracking-wide text-muted-foreground">
             <tr className="border-b border-border">
               <th className="px-4 py-3 font-medium">Side</th>
-              <th className="px-4 py-3 text-right font-medium">
+              <th className="px-4 py-3 text-right font-medium" aria-sort={sortDirection === "asc" ? "ascending" : "descending"}>
                 <button
                   type="button"
                   className="inline-flex items-center gap-1 uppercase tracking-wide transition-colors hover:text-foreground"
-                  onClick={() =>
-                    setSortDirection((current) => (current === "desc" ? "asc" : "desc"))
-                  }
+                  onClick={() => {
+                    setSortDirection((current) => (current === "desc" ? "asc" : "desc"));
+                    scrollToTop();
+                  }}
                 >
                   <SortIcon className="size-3" aria-hidden="true" />
                   Value
@@ -147,9 +197,11 @@ export default function ActiveTwapsCard({ rows, loading, error }) {
             </tr>
           </thead>
           <tbody>
-            {visibleRows.map((row) => (
-              <TwapRow key={row.hash} row={row} />
+            <Spacer count={start} />
+            {visibleRows.slice(start, end).map((row, index) => (
+              <TwapRow key={row.hash} row={row} index={start + index} />
             ))}
+            <Spacer count={visibleRows.length - end} />
           </tbody>
         </table>
 

@@ -192,7 +192,7 @@ export function buildTwapMarketDirectory({ perpsByDexIndex, spotMetaAndAssetCtxs
 }
 
 export function createTwapTrackerState() {
-  return { activeByHash: new Map(), endedHashes: new Set() };
+  return { activeByHash: new Map(), endedHashes: new Map() };
 }
 
 // Merge a fresh `twap/*` snapshot into the running active-set state, mirroring
@@ -202,7 +202,14 @@ export function createTwapTrackerState() {
 // window, and prune ended or naturally-expired orders.
 export function reconcileActiveTwaps(state, twaps, now) {
   const nextActive = new Map(state?.activeByHash ?? []);
-  const nextEnded = new Set(state?.endedHashes ?? []);
+  // Remember cancellations only until the original order would have expired.
+  // Replayed older orders past that point are removed by the expiry pass below.
+  const nextEnded = new Map();
+  for (const [hash, end] of state?.endedHashes ?? []) {
+    if (end > now) {
+      nextEnded.set(hash, end);
+    }
+  }
   const entries = Array.isArray(twaps) ? twaps : [];
 
   for (const entry of entries) {
@@ -213,7 +220,8 @@ export function reconcileActiveTwaps(state, twaps, now) {
     }
 
     if (entry.ended) {
-      nextEnded.add(hash);
+      const end = nextActive.get(hash)?.end ?? new Date(entry.time).getTime() + Number(twap.m) * 60_000;
+      nextEnded.set(hash, Math.max(nextEnded.get(hash) ?? 0, Number.isFinite(end) ? end : now + 86_400_000));
       nextActive.delete(hash);
       continue;
     }
@@ -253,7 +261,7 @@ export function reconcileActiveTwaps(state, twaps, now) {
   for (const [hash, record] of nextActive) {
     if (record.end <= now) {
       nextActive.delete(hash);
-      nextEnded.add(hash);
+      nextEnded.set(hash, record.end);
     }
   }
 

@@ -18,38 +18,40 @@ import {
   normalizeEntityWallets,
   summarizeEntityBalances,
   summarizeWalletBalance,
+  withWalletStaking,
 } from "../lib/entities";
 import { formatCount, formatCurrency, formatSignedCurrency, shortAddress } from "../lib/formatters";
+import { buildSpotPriceMap, resolveHypeMid } from "../lib/wallet";
 import { EntityDescription, EntityTypeBadge } from "./EntitiesPage";
 
 // Balances: main perps + xyz equity perps + spot, three wallets at a time.
 // Staking is a heavier Hyperliquid request, so it runs afterwards, two at a time.
 const BALANCE_CONCURRENCY = 3;
 const STAKING_CONCURRENCY = 2;
+const EMPTY_BALANCES = { balances: {}, failed: {}, error: null };
 
 const hypeAmount = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 
 function useEntityBalances(wallets) {
   const walletKey = wallets.map((wallet) => wallet.address).join(",");
-  const [state, setState] = useState({ pricing: null, snapshots: {}, failed: {}, error: null });
+  const [state, setState] = useState(EMPTY_BALANCES);
+  const [retryNonce, setRetryNonce] = useState(0);
 
   useEffect(() => {
     if (!walletKey) {
+      setState(EMPTY_BALANCES);
       return undefined;
     }
 
     const addresses = walletKey.split(",");
     let cancelled = false;
     const isCancelled = () => cancelled;
-    setState({ pricing: null, snapshots: {}, failed: {}, error: null });
+    setState({ ...EMPTY_BALANCES, walletKey });
 
-    const updateSnapshot = (address, patch) =>
+    const updateBalance = (address, balance) =>
       setState((previous) => ({
         ...previous,
-        snapshots: {
-          ...previous.snapshots,
-          [address]: { ...previous.snapshots[address], ...patch },
-        },
+        balances: { ...previous.balances, [address]: balance },
       }));
     const markFailed = (address, part) =>
       setState((previous) => ({
@@ -65,10 +67,9 @@ function useEntityBalances(wallets) {
       if (cancelled) {
         return;
       }
-      setState((previous) => ({
-        ...previous,
-        pricing: { spotMetaAndAssetCtxs, hypeMid: Number(mids?.HYPE) },
-      }));
+      const prices = buildSpotPriceMap(spotMetaAndAssetCtxs);
+      const hypeMid = resolveHypeMid(mids);
+      const loaded = new Map();
 
       await runWithConcurrency(addresses, BALANCE_CONCURRENCY, async (address) => {
         if (cancelled) {
@@ -85,13 +86,16 @@ function useEntityBalances(wallets) {
             { isCancelled },
           );
           if (!cancelled) {
-            updateSnapshot(address, {
+            const balance = summarizeWalletBalance({
               clearinghouseEntries: [
                 { dex: "", state: main },
                 { dex: "xyz", state: xyz },
               ],
               spotState,
+              prices,
             });
+            loaded.set(address, balance);
+            updateBalance(address, balance);
           }
         } catch {
           if (!cancelled) {
@@ -100,7 +104,7 @@ function useEntityBalances(wallets) {
         }
       });
 
-      await runWithConcurrency(addresses, STAKING_CONCURRENCY, async (address) => {
+      await runWithConcurrency([...loaded.keys()], STAKING_CONCURRENCY, async (address) => {
         if (cancelled) {
           return;
         }
@@ -110,7 +114,7 @@ function useEntityBalances(wallets) {
             { isCancelled },
           );
           if (!cancelled) {
-            updateSnapshot(address, { stakingSummary });
+            updateBalance(address, withWalletStaking(loaded.get(address), stakingSummary, hypeMid));
           }
         } catch {
           if (!cancelled) {
@@ -127,29 +131,12 @@ function useEntityBalances(wallets) {
     return () => {
       cancelled = true;
     };
-  }, [walletKey]);
+  }, [walletKey, retryNonce]);
 
-  const balances = useMemo(() => {
-    const result = {};
-    if (!state.pricing) {
-      return result;
-    }
-    Object.entries(state.snapshots).forEach(([address, snapshot]) => {
-      if (!snapshot.clearinghouseEntries) {
-        return;
-      }
-      result[address] = summarizeWalletBalance({
-        clearinghouseEntries: snapshot.clearinghouseEntries,
-        spotState: snapshot.spotState,
-        stakingSummary: snapshot.stakingSummary ?? null,
-        spotMetaAndAssetCtxs: state.pricing.spotMetaAndAssetCtxs,
-        hypeMid: state.pricing.hypeMid,
-      });
-    });
-    return result;
-  }, [state.pricing, state.snapshots]);
-
-  return { balances, failed: state.failed, error: state.error, hypeMid: state.pricing?.hypeMid ?? null };
+  return {
+    ...(state.walletKey === walletKey ? state : EMPTY_BALANCES),
+    retry: () => setRetryNonce((nonce) => nonce + 1),
+  };
 }
 
 function StatCard({ label, value, detail }) {
@@ -183,7 +170,7 @@ export default function EntityPage() {
 
   const entity = entityResource.data ? normalizeEntity(entityResource.data) : null;
   const wallets = useMemo(() => normalizeEntityWallets(walletsResource.data), [walletsResource.data]);
-  const { balances, failed, error: balanceError } = useEntityBalances(wallets);
+  const { balances, failed, error: balanceError, retry: retryBalances } = useEntityBalances(wallets);
 
   const summary = useMemo(
     () => summarizeEntityBalances(wallets.map((wallet) => balances[wallet.address] ?? null)),
@@ -264,15 +251,17 @@ export default function EntityPage() {
         <StatCard
           label="Net worth"
           value={summary.loadedCount ? formatCurrency(summary.totalUsd) : "—"}
-          detail={progress}
+          detail={walletsResource.error || balanceError ? "Balances unavailable" : progress}
         />
         <StatCard
           label="Perps equity"
           value={summary.loadedCount ? formatCurrency(summary.perpsUsd) : "—"}
           detail={
-            summary.openPositions
-              ? `${summary.openPositions} open position${summary.openPositions === 1 ? "" : "s"} · ${formatCurrency(summary.notionalUsd)} notional · ${formatSignedCurrency(summary.unrealizedPnlUsd)} uPnL`
-              : "No open perps"
+            !summary.loadedCount
+              ? null
+              : summary.openPositions
+                ? `${summary.openPositions} open position${summary.openPositions === 1 ? "" : "s"} · ${formatCurrency(summary.notionalUsd)} notional · ${formatSignedCurrency(summary.unrealizedPnlUsd)} uPnL`
+                : "No open perps"
           }
         />
         <StatCard
@@ -291,9 +280,12 @@ export default function EntityPage() {
         />
       </div>
 
-      {balanceError ? (
+      {balanceError || walletsResource.error ? (
         <div className="rounded-sm border border-border bg-card p-4 text-sm text-muted-foreground">
-          Couldn&apos;t load prices from Hyperliquid: {balanceError.message}
+          {balanceError ? "Could not load prices from Hyperliquid." : "Could not load linked wallets."}{" "}
+          <button type="button" className="underline" onClick={balanceError ? retryBalances : walletsResource.retry}>
+            Retry
+          </button>
         </div>
       ) : null}
 
@@ -314,8 +306,8 @@ export default function EntityPage() {
             {rows.map((row) => {
               const balance = row.balance;
               const parts = failed[row.address] ?? [];
-              const balanceFailed = parts.includes("balances");
-              const stakingFailed = parts.includes("staking");
+              const balanceFailed = balanceError || parts.includes("balances");
+              const stakingFailed = balanceFailed || parts.includes("staking");
               const cell = (value) =>
                 balance ? value : balanceFailed ? <span className="text-muted-foreground">failed</span> : <Pending />;
 
@@ -363,7 +355,7 @@ export default function EntityPage() {
             {!rows.length ? (
               <tr>
                 <td colSpan={7} className="px-4 py-10 text-center text-sm text-muted-foreground">
-                  {walletsResource.isLoading ? "Loading wallets…" : "This entity has no linked wallets."}
+                  {walletsResource.isLoading ? "Loading wallets…" : walletsResource.error ? "Wallets unavailable." : "This entity has no linked wallets."}
                 </td>
               </tr>
             ) : null}

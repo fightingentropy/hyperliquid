@@ -13,6 +13,7 @@ const DEFAULT_BUDGET_MS = 45_000;
 // Rows nobody refreshed for this long (wallet dropped from the list, or failing for hours) are
 // deleted when a cycle completes.
 const STALE_ROW_MS = 2 * 60 * 60 * 1000;
+const MAX_CLOCK_SKEW_MS = 60_000;
 
 export interface LiquidationRow {
   coin: string;
@@ -23,6 +24,11 @@ export interface LiquidationRow {
   snapshotTime: number;
 }
 
+type WalletState = {
+  time?: unknown;
+  assetPositions?: { position?: Record<string, unknown> }[];
+};
+
 export interface BatchSelection {
   start: number;
   addresses: string[];
@@ -31,6 +37,7 @@ export interface BatchSelection {
 export interface SweepOptions {
   db: D1Database;
   wallets: readonly string[];
+  sampledAt?: number;
   tracked: readonly string[];
   batchSize: number;
   fetchImpl?: typeof fetch;
@@ -54,7 +61,7 @@ export interface SweepResult {
 }
 
 function toFiniteNumber(value: unknown): number | null {
-  if (value === null || value === undefined || value === "") {
+  if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) {
     return null;
   }
 
@@ -72,10 +79,7 @@ export function mapPositions(
   tracked: ReadonlySet<string>,
   fallbackTime: number,
 ): LiquidationRow[] {
-  const response = state as {
-    time?: unknown;
-    assetPositions?: { position?: Record<string, unknown> }[];
-  } | null;
+  const response = state as WalletState | null;
   const assetPositions = response?.assetPositions;
   if (!Array.isArray(assetPositions)) {
     return [];
@@ -217,7 +221,73 @@ type WalletOutcome =
   | { status: "skipped" }
   | { status: "rate_limited" }
   | { status: "failed"; message: string }
-  | { status: "ok"; rows: LiquidationRow[] };
+  | { status: "ok"; rows: LiquidationRow[]; snapshotTime: number };
+
+// An empty array is a valid closed account. A malformed response must never
+// authorize deleting the wallet's previously known positions.
+function readWalletSnapshot(
+  state: unknown,
+  tracked: ReadonlySet<string>,
+  receivedAt: number,
+  previousTime: number,
+): WalletOutcome {
+  const response = state as WalletState | null;
+  if (!Array.isArray(response?.assetPositions)) {
+    throw new Error("Missing clearinghouse positions");
+  }
+  const snapshotTime = toFiniteNumber(response.time);
+  if (
+    snapshotTime === null ||
+    !Number.isSafeInteger(snapshotTime) ||
+    snapshotTime <= 0 ||
+    snapshotTime < previousTime ||
+    snapshotTime > receivedAt + MAX_CLOCK_SKEW_MS
+  ) {
+    throw new Error("Invalid or older clearinghouse snapshot time");
+  }
+  for (const entry of response.assetPositions) {
+    const position = entry?.position;
+    if (!position || typeof position.coin !== "string" || !position.coin) {
+      throw new Error("Malformed clearinghouse position");
+    }
+    if (!tracked.has(position.coin)) continue;
+    const size = toFiniteNumber(position.szi);
+    if (size === null) throw new Error("Invalid clearinghouse position size");
+    if (size === 0 || position.liquidationPx === null) continue;
+    if (
+      toFiniteNumber(position.liquidationPx) === null ||
+      toFiniteNumber(position.positionValue) === null
+    ) {
+      throw new Error("Incomplete clearinghouse position");
+    }
+  }
+  return {
+    status: "ok",
+    rows: mapPositions(state, tracked, snapshotTime),
+    snapshotTime,
+  };
+}
+
+async function readSnapshotTimes(db: D1Database, raw: string | undefined, wallets: readonly string[]) {
+  if (raw) {
+    try {
+      const times = JSON.parse(raw);
+      if (Array.isArray(times) && times.length === wallets.length && times.every(Number.isSafeInteger)) {
+        return times;
+      }
+    } catch {
+      // Rebuild from the retained rows below.
+    }
+  }
+
+  // A new sample can change index order. Seed only the addresses whose rows
+  // remain on the map, then count flat wallets as their snapshots arrive.
+  const { results } = await db.prepare(
+    "SELECT address, MAX(snapshot_time) AS latest FROM liq_positions GROUP BY address",
+  ).all<{ address: string; latest: number }>();
+  const byWallet = new Map(results.map(({ address, latest }) => [address, latest]));
+  return wallets.map((address) => byWallet.get(address) ?? 0);
+}
 
 async function readMeta(db: D1Database): Promise<Map<string, string>> {
   const { results } = await db.prepare("SELECT key, value FROM liq_meta").all<{
@@ -232,6 +302,7 @@ export async function runSweep(options: SweepOptions): Promise<SweepResult> {
   const {
     db,
     wallets,
+    sampledAt,
     tracked,
     batchSize,
     fetchImpl = fetch,
@@ -243,6 +314,14 @@ export async function runSweep(options: SweepOptions): Promise<SweepResult> {
   const startedAt = now();
   const trackedSet = new Set(tracked);
   const meta = await readMeta(db);
+  // One timestamp per sample index includes wallets without an open position.
+  // Reset this compact vector whenever the ordered wallet sample changes.
+  const sampleChanged = sampledAt !== undefined && meta.get("sampled_at") !== String(sampledAt);
+  const snapshotTimes = await readSnapshotTimes(
+    db,
+    sampleChanged ? undefined : meta.get("wallet_snapshot_times"),
+    wallets,
+  );
   const { start, addresses } = selectBatch(wallets, meta.get("cursor"), batchSize);
   const problems: string[] = [];
   if (wallets.length === 0) {
@@ -262,6 +341,7 @@ export async function runSweep(options: SweepOptions): Promise<SweepResult> {
     problems.push(`allMids: ${errorMessage(error)}`);
   }
 
+  const priceTime = now();
   const outcomes: WalletOutcome[] = addresses.map(() => ({ status: "skipped" }));
 
   if (!rateLimited) {
@@ -289,7 +369,8 @@ export async function runSweep(options: SweepOptions): Promise<SweepResult> {
             { type: "clearinghouseState", user: addresses[index] },
             timeoutMs,
           );
-          outcomes[index] = { status: "ok", rows: mapPositions(state, trackedSet, now()) };
+          const previousTime = snapshotTimes[(start + index) % wallets.length];
+          outcomes[index] = readWalletSnapshot(state, trackedSet, now(), previousTime);
         } catch (error) {
           if (error instanceof RateLimitedError) {
             outcomes[index] = { status: "rate_limited" };
@@ -337,6 +418,11 @@ export async function runSweep(options: SweepOptions): Promise<SweepResult> {
   const error = problems.length > 0 ? problems.join("; ") : null;
 
   const statements: D1PreparedStatement[] = [];
+  if (sampleChanged && wallets.length > 0) {
+    statements.push(db.prepare(
+      "DELETE FROM liq_positions WHERE address NOT IN (SELECT value FROM json_each(?1))",
+    ).bind(JSON.stringify(wallets)));
+  }
   const deleteWallet = db.prepare("DELETE FROM liq_positions WHERE address = ?1");
   const insertRow = db.prepare(
     "INSERT INTO liq_positions (address, coin, liquidation_px, size, position_usd, snapshot_time) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -349,6 +435,7 @@ export async function runSweep(options: SweepOptions): Promise<SweepResult> {
       return;
     }
 
+    snapshotTimes[(start + index) % wallets.length] = outcome.snapshotTime;
     statements.push(deleteWallet.bind(addresses[index]));
     for (const row of outcome.rows) {
       statements.push(
@@ -374,7 +461,7 @@ export async function runSweep(options: SweepOptions): Promise<SweepResult> {
     for (const coin of trackedSet) {
       const mid = toFiniteNumber(mids[coin]);
       if (mid !== null && mid > 0) {
-        statements.push(upsertPrice.bind(coin, mid, runAt));
+        statements.push(upsertPrice.bind(coin, mid, priceTime));
         pricesWritten += 1;
       }
     }
@@ -393,12 +480,16 @@ export async function runSweep(options: SweepOptions): Promise<SweepResult> {
     ["cursor", String(cursorAfter)],
     ["last_run_at", String(runAt)],
     ["wallets_total", String(wallets.length)],
+    ["wallet_snapshot_times", JSON.stringify(snapshotTimes)],
     ["last_error", error ?? ""],
     [
       "last_run_stats",
       JSON.stringify({ attempted: advanced, ok: okCount, failed: failedMessages.length, rateLimited }),
     ],
   ];
+  if (sampledAt !== undefined) {
+    metaValues.push(["sampled_at", String(sampledAt)]);
+  }
   if (wrapped) {
     metaValues.push(["last_full_cycle_at", String(runAt)]);
   }

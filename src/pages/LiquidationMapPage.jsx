@@ -9,6 +9,7 @@ import { usePollingResource } from "../hooks/usePollingResource";
 import { cx } from "../lib/cx";
 
 const POLL_INTERVAL_MS = 60_000;
+const PRICE_DELAY_MS = 3 * POLL_INTERVAL_MS;
 const HYPERLIQUID_API_DOCS_URL =
   "https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint/perpetuals";
 // The wallet list keeps leaderboard accounts with at least this much account value.
@@ -16,7 +17,7 @@ const MIN_WALLET_ACCOUNT_VALUE_LABEL = "$1M";
 
 function formatPrice(value) {
   if (!Number.isFinite(value)) {
-    return "$0";
+    return "—";
   }
 
   return `$${Intl.NumberFormat(undefined, {
@@ -47,16 +48,11 @@ function formatTime(timestamp) {
 }
 
 function describeSource(data) {
-  const wallets = Number.isFinite(data?.walletsTracked)
-    ? `${Intl.NumberFormat().format(data.walletsTracked)} tracked wallets`
-    : "Tracked wallets";
-  const parts = ["Hyperliquid", `${wallets} ≥ ${MIN_WALLET_ACCOUNT_VALUE_LABEL}`];
-
-  if (Number.isFinite(data?.asOf) && data.asOf > 0) {
-    parts.push(`updated ${formatTime(data.asOf)}`);
-  }
-
-  return parts.join(" · ");
+  const date = data?.sampledAt
+    ? ` on ${new Date(data.sampledAt).toLocaleDateString(undefined, { dateStyle: "medium", timeZone: "UTC" })}`
+    : "";
+  const count = Number.isFinite(data?.walletsTracked) ? `${data.walletsTracked.toLocaleString()} ` : "";
+  return `Sample of ${count}wallets worth at least ${MIN_WALLET_ACCOUNT_VALUE_LABEL} when selected${date}.`;
 }
 
 function routeErrorMessage(error, fallback) {
@@ -65,20 +61,32 @@ function routeErrorMessage(error, fallback) {
 
 export default function LiquidationMapPage() {
   const [symbol, setSymbol] = useState("HYPE");
-  const [refreshNonce, setRefreshNonce] = useState(0);
 
-  const { data, error, isLoading, isRefreshing } = usePollingResource(
+  const { data: snapshot, error, isLoading, isRefreshing, retry } = usePollingResource(
     () => fetchLiquidationMap({ symbol }),
-    [symbol, refreshNonce],
-    {
-      intervalMs: POLL_INTERVAL_MS,
-      cacheKey: `liq-map:${symbol}:${refreshNonce}`,
-      staleTimeMs: 0,
-    },
+    [symbol],
+    { intervalMs: POLL_INTERVAL_MS },
   );
 
+  // Polling can retain a previous response after a network error. Apply the
+  // same cutoff to those rows as the server does to a new response.
+  const data = useMemo(() => {
+    if (!snapshot?.positionWindowMinutes) return snapshot;
+    const cutoff = Date.now() - snapshot.positionWindowMinutes * 60_000;
+    return { ...snapshot, rows: snapshot.rows.filter((row) => row.updateTime >= cutoff) };
+  }, [snapshot, error]);
   const chartModel = useMemo(() => buildLiquidationChartModel(data), [data]);
   const hasChartData = chartModel.points.length > 1;
+  const oldestPosition = data?.rows.reduce(
+    (earliest, row) => row.updateTime ? Math.min(earliest, row.updateTime) : earliest,
+    Infinity,
+  );
+  const priceDelayed = data && (!data.asOf || Date.now() - data.asOf > PRICE_DELAY_MS);
+  const hasCoverage = Number.isFinite(data?.walletsChecked) && Number.isFinite(data?.walletsTracked);
+  const partialCoverage = hasCoverage && data.walletsChecked < data.walletsTracked;
+  const showTotals = hasChartData || (
+    hasCoverage && !partialCoverage && !error && !data.sweepDelayed && snapshot.rows.length === 0
+  );
 
   return (
     <div className="space-y-6">
@@ -98,10 +106,7 @@ export default function LiquidationMapPage() {
               <select
                 className="min-w-24 bg-transparent font-medium text-foreground outline-none"
                 value={symbol}
-                onChange={(event) => {
-                  setSymbol(event.target.value);
-                  setRefreshNonce(0);
-                }}
+                onChange={(event) => setSymbol(event.target.value)}
               >
                 {HYPERLIQUID_LIQUIDATION_SYMBOLS.map((item) => (
                   <option key={item} value={item}>
@@ -114,7 +119,7 @@ export default function LiquidationMapPage() {
             <button
               type="button"
               className="inline-flex h-9 w-9 items-center justify-center rounded-sm border border-border bg-card text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground disabled:cursor-default disabled:opacity-60"
-              onClick={() => setRefreshNonce((value) => value + 1)}
+              onClick={retry}
               disabled={isLoading || isRefreshing}
               title="Refresh liquidation map"
               aria-label="Refresh liquidation map"
@@ -146,19 +151,20 @@ export default function LiquidationMapPage() {
           />
           <MetricCard
             label="Cumulative Long"
-            value={formatToken(chartModel.totalLong, symbol)}
+            value={showTotals ? formatToken(chartModel.totalLong, symbol) : "—"}
             tone="negative"
             loading={isLoading && !data}
           />
           <MetricCard
             label="Cumulative Short"
-            value={formatToken(chartModel.totalShort, symbol)}
+            value={showTotals ? formatToken(chartModel.totalShort, symbol) : "—"}
             tone="positive"
             loading={isLoading && !data}
           />
           <MetricCard
-            label="Updated"
+            label="Price updated"
             value={formatTime(data?.asOf)}
+            tone={priceDelayed ? "negative" : "neutral"}
             loading={isLoading && !data}
           />
         </div>
@@ -177,15 +183,26 @@ export default function LiquidationMapPage() {
               <h2 className="text-lg font-light text-foreground">Hyperliquid liquidation map</h2>
               <p className="text-sm text-muted-foreground">{describeSource(data)}</p>
               <p className="mt-1 text-xs text-muted-foreground">
-                Covers the tracked large wallets only, not every position on Hyperliquid. Each
-                wallet is re-read about every 5 minutes.
+                {hasCoverage && !error
+                  ? `${data.walletsChecked.toLocaleString()} of ${data.walletsTracked.toLocaleString()} wallets checked in the past ${data.positionWindowMinutes} minutes. `
+                  : null}
+                Price levels are evenly spaced by rank.
               </p>
             </div>
 
             <p className="text-xs uppercase tracking-[0.08em] text-muted-foreground">
-              {isRefreshing ? "Refreshing…" : formatTime(data?.asOf)}
+              {isRefreshing ? "Refreshing…" : Number.isFinite(oldestPosition)
+                ? `Oldest position snapshot ${formatTime(oldestPosition)}`
+                : null}
             </p>
           </div>
+          {priceDelayed || partialCoverage || data?.sweepDelayed ? (
+            <p role="status" className="mt-2 text-sm text-primary">
+              {priceDelayed ? "The price feed is delayed. " : null}
+              {partialCoverage || data.sweepDelayed ? "Wallet updates may be incomplete. " : null}
+              {data.positionWindowMinutes ? `Positions older than ${data.positionWindowMinutes} minutes are excluded.` : null}
+            </p>
+          ) : null}
         </div>
 
         <div className="relative px-6 pb-6 pt-4">

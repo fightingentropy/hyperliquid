@@ -45,7 +45,7 @@ export default function App() {
           <Route path="entities" element={<EntitiesPage />} />
           <Route path="entities/:entityId" element={<EntityPage />} />
           <Route path="tracked" element={<TrackedWalletsPage />} />
-          <Route path="wallets" element={<WalletLookupPage />} />
+          <Route path="wallets" element={<WalletLookupPage showWallets />} />
           <Route path="wallets/:address" element={<WalletPage />} />
           <Route path="*" element={<Navigate to="/market-flow" replace />} />
         </Route>

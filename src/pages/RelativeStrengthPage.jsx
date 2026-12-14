@@ -63,10 +63,9 @@ function readStoredRelativeStrengthModel() {
       ? uniqueSymbols(parsed.selectedSymbols)
       : fallback.selectedSymbols;
     const rawBenchmark = String(parsed.benchmarkSymbol ?? fallback.benchmarkSymbol).toUpperCase();
-    const benchmarkSymbol =
-      !selectedSymbols?.length && isRelativeStrengthAutoExcluded(rawBenchmark)
-        ? fallback.benchmarkSymbol
-        : rawBenchmark;
+    const benchmarkSymbol = selectedSymbols?.length
+      ? resolveRelativeStrengthFocus(selectedSymbols.map((symbol) => ({ symbol })), rawBenchmark)
+      : isRelativeStrengthAutoExcluded(rawBenchmark) ? fallback.benchmarkSymbol : rawBenchmark;
 
     return {
       chartWindow: optionValueExists(RELATIVE_STRENGTH_WINDOW_OPTIONS, parsed.chartWindow)
@@ -141,26 +140,28 @@ export default function RelativeStrengthPage() {
   const [chartWindow, setChartWindow] = useState(initialModel.chartWindow);
   const [marketScope, setMarketScope] = useState(initialModel.marketScope);
   const [universeSize, setUniverseSize] = useState(initialModel.universeSize);
-  const [benchmarkSymbol, setBenchmarkSymbol] = useState(initialModel.benchmarkSymbol);
+  // Applying a model can add a market. Clicking an existing line only changes the highlight.
+  const [modelVersion, setModelVersion] = useState(0);
+  const [selectedBenchmark, setSelectedBenchmark] = useState(initialModel.benchmarkSymbol);
   const [selectedSymbols, setSelectedSymbols] = useState(initialModel.selectedSymbols);
+  const [hiddenSymbols, setHiddenSymbols] = useState(() => new Set());
+  const [showRanking, setShowRanking] = useState(true);
   const [modelOpen, setModelOpen] = useState(false);
-  const selectedSymbolsKey = selectedSymbols?.length ? selectedSymbols.join(",") : "auto";
 
   const resource = usePollingResource(
-    () =>
+    ({ isRetry }) =>
       fetchRelativeStrengthUniverse({
         chartWindow,
+        retryMissing: isRetry,
         limit: universeSize,
         marketScope,
-        benchmarkSymbol,
+        benchmarkSymbol: selectedBenchmark,
         includedSymbols: selectedSymbols,
       }),
-    [chartWindow, marketScope, universeSize, benchmarkSymbol, selectedSymbolsKey],
-    {
-      intervalMs: 300_000,
-      cacheKey: `relative-strength:${chartWindow}:${marketScope}:${universeSize}:${benchmarkSymbol}:${selectedSymbolsKey}`,
-      staleTimeMs: 60_000,
-    },
+    [chartWindow, marketScope, universeSize, modelVersion],
+    // The individual candle cache handles reuse. On the next poll or size
+    // change, pin the latest highlight even if it has fallen out of the top N.
+    { intervalMs: 300_000 },
   );
   const marketsResource = usePollingResource(
     () => fetchRelativeStrengthMarkets({ marketScope: "combined" }),
@@ -173,17 +174,14 @@ export default function RelativeStrengthPage() {
   );
 
   const model = useMemo(
-    () => buildRelativeStrengthModel(resource.data?.assets ?? [], chartWindow),
-    [resource.data, chartWindow],
+    () => buildRelativeStrengthModel(resource.data?.assets ?? [], chartWindow, hiddenSymbols),
+    [resource.data, chartWindow, hiddenSymbols],
   );
-
-  useEffect(() => {
-    const nextFocus = resolveRelativeStrengthFocus(model.assets, benchmarkSymbol);
-
-    if (nextFocus && nextFocus !== benchmarkSymbol) {
-      setBenchmarkSymbol(nextFocus);
-    }
-  }, [benchmarkSymbol, model.assets]);
+  const hiddenCount = model.assets.length - model.visibleAssets.length;
+  const missingSymbols = resource.data?.missingSymbols ?? [];
+  const benchmarkSymbol = missingSymbols.some((symbol) => symbol.toUpperCase() === selectedBenchmark.toUpperCase())
+    ? selectedBenchmark
+    : resolveRelativeStrengthFocus(model.assets, selectedBenchmark) ?? selectedBenchmark;
 
   useEffect(() => {
     writeStoredRelativeStrengthModel({
@@ -206,31 +204,33 @@ export default function RelativeStrengthPage() {
   const availableMarkets = marketsResource.data?.markets ?? resource.data?.markets ?? [];
   const customModelActive = Boolean(selectedSymbols?.length);
 
-  const handleMarketScopeChange = (nextScope) => {
-    setMarketScope(nextScope);
-    setSelectedSymbols(null);
-    if (isRelativeStrengthAutoExcluded(benchmarkSymbol)) {
-      setBenchmarkSymbol(DEFAULT_RELATIVE_STRENGTH_FOCUS);
-    }
-  };
-
-  const handleResetAutoModel = () => {
-    setSelectedSymbols(null);
-    if (isRelativeStrengthAutoExcluded(benchmarkSymbol)) {
-      setBenchmarkSymbol(DEFAULT_RELATIVE_STRENGTH_FOCUS);
-    }
+  const handleToggleVisibility = (symbol) => {
+    setHiddenSymbols((previous) => {
+      const next = new Set(previous);
+      if (next.has(symbol)) {
+        next.delete(symbol);
+      } else {
+        next.add(symbol);
+      }
+      return next;
+    });
   };
 
   const handleApplyModel = (nextModel) => {
+    setHiddenSymbols(new Set());
     const nextSelected = nextModel.selectedSymbols?.length ? nextModel.selectedSymbols : null;
-    setMarketScope(nextModel.marketScope);
-    setSelectedSymbols(nextSelected);
-    setBenchmarkSymbol(
+    const nextBenchmark =
       !nextSelected && isRelativeStrengthAutoExcluded(nextModel.benchmarkSymbol)
         ? DEFAULT_RELATIVE_STRENGTH_FOCUS
-        : nextModel.benchmarkSymbol,
-    );
+        : nextModel.benchmarkSymbol;
+    setMarketScope(nextModel.marketScope);
+    setSelectedSymbols(nextSelected);
+    setModelVersion((version) => version + 1);
+    setSelectedBenchmark(nextBenchmark);
   };
+
+  const handleMarketScopeChange = (nextScope) =>
+    handleApplyModel({ marketScope: nextScope, benchmarkSymbol });
 
   return (
     <div className="space-y-6">
@@ -262,11 +262,11 @@ export default function RelativeStrengthPage() {
             {customModelActive ? (
               <div className="flex flex-wrap items-center gap-2">
                 <span className="rounded-sm bg-muted px-3 py-1.5 text-xs font-medium text-foreground">
-                  Custom {selectedSymbols.length} assets
+                  Custom {selectedSymbols.length} {selectedSymbols.length === 1 ? "asset" : "assets"}
                 </span>
                 <button
                   type="button"
-                  onClick={handleResetAutoModel}
+                  onClick={() => handleMarketScopeChange(marketScope)}
                   className="rounded-sm px-3 py-1.5 text-xs font-medium text-muted-foreground transition hover:bg-muted/50 hover:text-foreground"
                 >
                   Auto
@@ -319,9 +319,17 @@ export default function RelativeStrengthPage() {
         </div>
       </section>
 
-      {resource.error ? (
-        <div className="rounded-sm border border-border bg-muted/40 p-4 text-sm text-muted-foreground">
-          {routeErrorMessage(resource.error, "Unable to load relative-strength data.")}
+      {resource.error || missingSymbols.length ? (
+        <div role="status" className="flex flex-wrap items-center gap-3 rounded-sm border border-border bg-muted/40 p-4 text-sm text-muted-foreground">
+          <span>
+            {resource.error
+              ? routeErrorMessage(resource.error, "Unable to load relative-strength data.")
+              : `Showing ${model.assets.length} of ${resource.data.requestedSymbols.length} markets. Missing candles for ${missingSymbols.join(", ")}.`}
+            {resource.error && resource.data ? " Showing the last successful update." : null}
+          </span>
+          <button type="button" className="text-primary" onClick={resource.retry} disabled={resource.isRefreshing}>
+            Retry
+          </button>
         </div>
       ) : null}
 
@@ -330,13 +338,34 @@ export default function RelativeStrengthPage() {
           <div>
             <h2 className="text-lg font-light text-foreground">Cross-market strength map</h2>
             <p className="text-sm text-muted-foreground">
-              Click a symbol on the left to set the benchmark. The active line gets a live tag on the
-              right edge.
+              Click a symbol to set the benchmark. Use the eye icon to hide or show its line.
             </p>
           </div>
-          <p className="text-xs uppercase tracking-[0.08em] text-muted-foreground">
-            {resource.isRefreshing ? "Refreshing live candles…" : formatRefreshLabel(resource.data?.asOf)}
-          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            {model.assets.length ? (
+              <button
+                type="button"
+                aria-controls="relative-strength-ranking"
+                aria-expanded={showRanking}
+                onClick={() => setShowRanking((shown) => !shown)}
+                className="rounded-sm border border-border px-3 py-1.5 text-xs text-muted-foreground transition hover:bg-muted/50 hover:text-foreground"
+              >
+                {showRanking ? "Hide legend" : "Show legend"}
+              </button>
+            ) : null}
+            {hiddenCount > 0 ? (
+              <button
+                type="button"
+                onClick={() => setHiddenSymbols(new Set())}
+                className="rounded-sm border border-border px-3 py-1.5 text-xs text-muted-foreground transition hover:bg-muted/50 hover:text-foreground"
+              >
+                Show all ({hiddenCount} hidden)
+              </button>
+            ) : null}
+            <p className="text-xs uppercase tracking-[0.08em] text-muted-foreground">
+              {resource.isRefreshing ? "Refreshing live candles…" : formatRefreshLabel(resource.data?.asOf)}
+            </p>
+          </div>
         </div>
 
         {resource.isLoading && !resource.data ? (
@@ -351,32 +380,33 @@ export default function RelativeStrengthPage() {
           </div>
         ) : null}
 
-        {!resource.error && model.assets.length ? (
+        {model.assets.length ? (
           <DeferredMount fallback={<ChartLoadingState />}>
             <Suspense fallback={<ChartLoadingState />}>
               <RelativeStrengthChart
-                data={model.chartData}
-                assets={model.assets}
+                model={model}
+                showRanking={showRanking}
                 focusSymbol={benchmarkSymbol}
-                onFocusChange={setBenchmarkSymbol}
-                domain={model.domain}
+                onFocusChange={setSelectedBenchmark}
+                onToggleVisibility={handleToggleVisibility}
               />
             </Suspense>
           </DeferredMount>
         ) : null}
       </section>
 
-      <RelativeStrengthConfigModal
-        open={modelOpen}
-        markets={availableMarkets}
-        marketScope={marketScope}
-        benchmarkSymbol={benchmarkSymbol}
-        selectedSymbols={selectedSymbols}
-        activeSymbols={activeSymbols}
-        onApply={handleApplyModel}
-        onClose={() => setModelOpen(false)}
-        isLoading={marketsResource.isLoading && !marketsResource.data}
-      />
+      {modelOpen ? (
+        <RelativeStrengthConfigModal
+          markets={availableMarkets}
+          marketScope={marketScope}
+          benchmarkSymbol={benchmarkSymbol}
+          selectedSymbols={selectedSymbols}
+          activeSymbols={activeSymbols}
+          onApply={handleApplyModel}
+          onClose={() => setModelOpen(false)}
+          isLoading={marketsResource.isLoading && !marketsResource.data}
+        />
+      ) : null}
     </div>
   );
 }

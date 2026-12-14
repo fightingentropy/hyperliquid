@@ -93,7 +93,7 @@ function normalizeAssetSeries(asset, index) {
   };
 }
 
-export function buildRelativeStrengthModel(rawAssets, chartWindow) {
+export function buildRelativeStrengthModel(rawAssets, chartWindow, hiddenSymbols = new Set()) {
   const preparedAssets = rawAssets
     .map((asset, index) => normalizeAssetSeries(asset, index))
     .filter((asset) => asset && asset.points.length >= 2 && Number.isFinite(asset.latestChange));
@@ -129,8 +129,9 @@ export function buildRelativeStrengthModel(rawAssets, chartWindow) {
       right.latestChange - left.latestChange || right.dayNotionalVolume - left.dayNotionalVolume,
   );
 
+  const visibleAssets = assets.filter((asset) => !hiddenSymbols.has(asset.symbol));
   const values = chartData.flatMap((point) =>
-    assets.map((asset) => point[asset.symbol]).filter((value) => Number.isFinite(value)),
+    visibleAssets.map((asset) => point[asset.symbol]).filter((value) => Number.isFinite(value)),
   );
 
   const minValue = values.length ? Math.min(...values) : -1;
@@ -140,6 +141,7 @@ export function buildRelativeStrengthModel(rawAssets, chartWindow) {
 
   return {
     assets,
+    visibleAssets,
     chartData,
     domain: [Math.min(0, minValue - padding), Math.max(0, maxValue + padding)],
     latestTimestamp: timestamps.at(-1) ?? null,
@@ -147,8 +149,10 @@ export function buildRelativeStrengthModel(rawAssets, chartWindow) {
 }
 
 export function resolveRelativeStrengthFocus(assets, currentFocus) {
-  if (assets.some((asset) => asset.symbol === currentFocus)) {
-    return currentFocus;
+  const key = currentFocus?.toUpperCase();
+  const match = assets.find((asset) => asset.symbol.toUpperCase() === key);
+  if (match) {
+    return match.symbol;
   }
 
   if (assets.some((asset) => asset.symbol === DEFAULT_RELATIVE_STRENGTH_FOCUS)) {

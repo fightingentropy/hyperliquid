@@ -31,10 +31,18 @@ export function useActiveTwaps() {
   useEffect(() => {
     let isActive = true;
     let timeoutId;
+    let polling = false;
 
     const poll = async () => {
+      if (polling) {
+        return;
+      }
+      polling = true;
       try {
         const twaps = await fetchTwapFeed();
+        if (!isActive) {
+          return;
+        }
         const now = Date.now();
         stateRef.current = reconcileActiveTwaps(stateRef.current, twaps, now);
 
@@ -71,6 +79,8 @@ export function useActiveTwaps() {
           isLoading: previous.activeTwaps === null,
           error,
         }));
+      } finally {
+        polling = false;
       }
     };
 

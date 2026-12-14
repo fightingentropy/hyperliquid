@@ -45,7 +45,6 @@ import {
   buildPositioning,
   buildSharedCounterparties,
   buildSignals,
-  buildWalletSnapshot,
   walletDisplayName,
 } from "../lib/trackedWallets";
 
@@ -312,18 +311,7 @@ function MyWalletsView() {
       .map((wallet) => ({ wallet, raw: data.byAddress[wallet.address.toLowerCase()] }))
       .filter((entry) => entry.raw);
 
-    const snapshots = pricing
-      ? loaded.map(({ wallet, raw }) =>
-          buildWalletSnapshot({
-            wallet,
-            clearinghouseEntries: raw.clearinghouseEntries,
-            spotState: raw.spotState,
-            stakingSummary: raw.stakingSummary,
-            spotMetaAndAssetCtxs: pricing.spotMetaAndAssetCtxs,
-            hypeMid: pricing.hypeMid,
-          }),
-        )
-      : [];
+    const snapshots = loaded.map(({ wallet, raw }) => ({ ...raw.snapshot, wallet }));
     const walletFills = loaded.map(({ wallet, raw }) => ({ wallet, fills: raw.fills }));
     const spotPairNames = pricing?.spotPairNames;
     const positioning = buildPositioning(snapshots);
@@ -372,12 +360,12 @@ function MyWalletsView() {
         flow: flowByAddress.get(wallet.address) ?? null,
         realizedAfterFeesUsd: (flowByAddress.get(wallet.address)?.realizedPnlUsd ?? 0) - (flowByAddress.get(wallet.address)?.feesUsd ?? 0),
         lastTradeAt: data.byAddress[wallet.address.toLowerCase()]?.lastTradeAt ?? null,
-        failed: Boolean(data.failed[wallet.address.toLowerCase()]),
+        failed: Boolean(data.error || data.failed[wallet.address.toLowerCase()]),
       }))
       .sort((a, b) => (b.snapshot?.equityUsd ?? -1) - (a.snapshot?.equityUsd ?? -1));
 
     return { snapshots, walletFills, positioning, netFlows, liquidationWatch, capitalFlows, bigTrades, signals, totals, walletRows, spotPairNames };
-  }, [wallets, data.byAddress, data.failed, data.pricing, since, flowWindow.label]);
+  }, [wallets, data.byAddress, data.failed, data.error, data.pricing, since, flowWindow.label]);
 
   const timelineChoices = useMemo(
     () => [...analysis.netFlows.assets].sort((a, b) => b.grossUsd - a.grossUsd).slice(0, TIMELINE_ASSETS).map((asset) => asset.symbol),
@@ -401,59 +389,14 @@ function MyWalletsView() {
   const netExposure = analysis.totals.longUsd - analysis.totals.shortUsd;
   const flowTotals = analysis.netFlows.totals;
   const realizedAfterFees = flowTotals.realizedPnlUsd - flowTotals.feesUsd;
-  const statusText = progress.done
-    ? `Updated ${new Date(data.loadedAt).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false })} · ${progress.loaded} of ${progress.total} wallets${progress.failed ? ` · ${progress.failed} failed` : ""}`
-    : `Loading ${progress.loaded} of ${progress.total} wallets…`;
+  const statusText = !progress.done
+    ? `Loading ${progress.loaded} of ${progress.total} wallets…`
+    : !hasData
+      ? "Wallet data unavailable"
+      : `Updated ${new Date(data.loadedAt).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false })} · ${progress.loaded} of ${progress.total} wallets`;
 
-  return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-2">
-        {wallets.map((wallet) => (
-          <Link
-            key={wallet.address}
-            to={`/wallets/${wallet.address}`}
-            className="qf-quiet-link rounded-sm border border-border px-3 py-1.5 text-xs transition-colors hover:bg-muted/50"
-          >
-            {walletDisplayName(wallet)}
-          </Link>
-        ))}
-        <button
-          type="button"
-          onClick={() => setAddOpen(true)}
-          className="flex items-center gap-1 rounded-sm border border-border px-2 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
-          aria-label="Track another wallet"
-        >
-          <Plus className="size-3.5" />
-          Track wallet
-        </button>
-
-        <div className="ml-auto flex items-center gap-2">
-          <span className="text-xs text-muted-foreground">{statusText}</span>
-          <button
-            type="button"
-            onClick={data.refresh}
-            disabled={!progress.done}
-            className="flex items-center gap-1 rounded-sm px-2 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <RefreshCw className="size-3.5" />
-            Refresh
-          </button>
-          <div className="flex items-center gap-1 rounded-sm border border-border p-1">
-            {FLOW_WINDOWS.map((window) => (
-              <Chip key={window.value} active={window.value === windowValue} onClick={() => setWindowValue(window.value)}>
-                {window.label}
-              </Chip>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {data.error ? (
-        <div className="rounded-sm border border-border bg-card p-4 text-sm text-muted-foreground">
-          Couldn&apos;t load market data from Hyperliquid: {data.error.message}
-        </div>
-      ) : null}
-
+  const analytics = hasData || !progress.done ? (
+    <>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
         <MetricCard label="Tracked equity" value={formatCompactCurrency(analysis.totals.equityUsd)} loading={!hasData} />
         <MetricCard label="Long exposure" value={formatCompactCurrency(analysis.totals.longUsd)} loading={!hasData} />
@@ -557,6 +500,61 @@ function MyWalletsView() {
       >
         <BigTradesTable trades={analysis.bigTrades} />
       </Panel>
+    </>
+  ) : null;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-2">
+        {wallets.map((wallet) => (
+          <Link
+            key={wallet.address}
+            to={`/wallets/${wallet.address}`}
+            className="qf-quiet-link rounded-sm border border-border px-3 py-1.5 text-xs transition-colors hover:bg-muted/50"
+          >
+            {walletDisplayName(wallet)}
+          </Link>
+        ))}
+        <button
+          type="button"
+          onClick={() => setAddOpen(true)}
+          className="flex items-center gap-1 rounded-sm border border-border px-2 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
+          aria-label="Track another wallet"
+        >
+          <Plus className="size-3.5" />
+          Track wallet
+        </button>
+
+        <div className="ml-auto flex items-center gap-2">
+          <span className="text-xs text-muted-foreground">{statusText}</span>
+          <button
+            type="button"
+            onClick={data.refresh}
+            disabled={!progress.done}
+            className="flex items-center gap-1 rounded-sm px-2 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <RefreshCw className="size-3.5" />
+            Refresh
+          </button>
+          <div className="flex items-center gap-1 rounded-sm border border-border p-1">
+            {FLOW_WINDOWS.map((window) => (
+              <Chip key={window.value} active={window.value === windowValue} onClick={() => setWindowValue(window.value)}>
+                {window.label}
+              </Chip>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {data.error || progress.failed > 0 ? (
+        <div role="status" className="rounded-sm border border-border bg-card p-4 text-sm text-muted-foreground">
+          {data.error
+            ? `Could not load market data from Hyperliquid. ${data.error.message}`
+            : `Totals exclude ${progress.failed} wallet${progress.failed === 1 ? "" : "s"} that failed to load.`}
+        </div>
+      ) : null}
+
+      {analytics}
 
       <Panel title="Wallets" subtitle={`Equity is perps, spot and staked HYPE. Net bought and realized (after fees) cover the last ${flowWindow.label}.`}>
         <WalletsTable rows={analysis.walletRows} now={now} />

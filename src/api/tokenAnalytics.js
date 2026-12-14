@@ -11,16 +11,17 @@ export function fetchSpotSymbolMaps() {
   });
 }
 
-export function fetchGenesisInfo(tokenSymbol) {
+export function fetchGenesisInfo(tokenSymbol, { forceRefresh = false } = {}) {
   return requestJson(withQuery("/api/markets/genesis-info", { tokenSymbol }), undefined, {
     cacheTtlMs: TOKEN_ANALYTICS_CACHE_TTL_MS,
+    forceRefresh,
   });
 }
 
-export function fetchHolderDistribution(tokenSymbol) {
+export function fetchHolderDistribution(tokenSymbol, { forceRefresh = false } = {}) {
   return requestJson(
     `/api/hypurrscan/holders/${encodeURIComponent(tokenSymbol)}/distribution`,
     undefined,
-    { cacheTtlMs: TOKEN_ANALYTICS_CACHE_TTL_MS },
+    { cacheTtlMs: TOKEN_ANALYTICS_CACHE_TTL_MS, forceRefresh },
   );
 }

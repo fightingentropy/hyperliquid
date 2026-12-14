@@ -22,13 +22,22 @@ positions for which Hyperliquid gives no liquidation price.
 
 The [API](../src/server/liquidations.js) reads the results from D1. For example,
 `GET /api/liquidations/HYPE` returns the mid-price and the positions behind
-the HYPE chart. Responses can be cached for 60 seconds. The chart's update
-time belongs to the price. Each position has its own timestamp.
+the HYPE chart. Responses can be cached for 60 seconds. The chart labels
+the price timestamp and the oldest displayed position snapshot separately.
+It flags a price delay after three minutes. The horizontal axis spaces levels
+evenly by rank, so the same distance can represent different price changes.
+
+The API excludes position snapshots older than ten minutes, about two normal
+passes through the list. Coverage counts wallets with a successful snapshot
+during that window, including accounts with no open positions. A failed or
+malformed wallet response keeps its previous snapshot until the cutoff.
+The worker also rejects missing or regressing timestamps. An empty list of
+positions with a valid timestamp clears that wallet's rows.
 
 ## Preview locally
 
-Vite sends liquidation requests to Qwantify, which doesn't serve this route.
-Use the Pages runtime to test the API against local D1.
+Vite shows a setup message because it has no D1 binding. Use the Pages
+runtime to test the API against local D1.
 
 ```sh
 npx wrangler d1 migrations apply RESEARCH_CONTROL_DB --local
@@ -72,13 +81,20 @@ npm run liq:deploy
 The first command downloads the leaderboard. If you have a local copy, use
 `npm run liq:wallets -- --input leaderboard.json` instead. The Worker picks up
 the new list when you redeploy and resumes at the cursor stored in D1.
+It records the list's selection date and discards rows for removed wallets.
+Retained positions still count toward coverage by wallet address. Wallets
+without positions count after their next successful check. These fields use the existing
+`liq_meta` table. Deploy the Worker and Pages changes together so the map
+can show the new coverage data.
 
 ## If the numbers stop changing
 
 Check `last_run_at`, `last_full_cycle_at`, `last_run_stats` and `last_error` in
 `liq_meta`. The [sweep](../workers/liq-sweeper/src/sweep.ts) allows eight
 seconds per request and retries transient failures once. HTTP 429 stops
-the batch early.
+the batch early. The cursor can advance over failed wallets, so
+`last_full_cycle_at` marks a pass through the list. Use the API's
+`walletsChecked` and `walletsTracked` values to assess current coverage.
 
 The Worker replaces a wallet's rows in `liq_positions` after a successful
 read and writes the latest mid-prices to `liq_prices`. At the end of each

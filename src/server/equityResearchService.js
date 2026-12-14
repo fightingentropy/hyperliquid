@@ -85,44 +85,28 @@ export async function handleEquityResearchRequest(
     const startDate = subtractCalendarDays(asOf, PRICE_LOOKBACK_DAYS);
     const newsStartDate = subtractCalendarDays(asOf, NEWS_LOOKBACK_DAYS);
 
+    const providerOptions = {
+      apiToken,
+      fetchImpl,
+      cache,
+      waitUntil,
+      cacheTtlSeconds: historicalCacheTtl(asOf),
+      providerControl,
+      upstreamTimeoutMs,
+      sleepImpl,
+      randomImpl,
+    };
+    const fetchPrices = (symbol) => fetchEodhdJson({
+      ...providerOptions,
+      path: `/eod/${encodeURIComponent(toEodhdSymbol(symbol))}`,
+      params: { from: startDate, to: asOf, period: "d", fmt: "json" },
+    });
+    const tickerPrices = fetchPrices(ticker);
     const [tickerResult, benchmarkResult, newsResult] = await Promise.all([
+      tickerPrices,
+      ticker === benchmark ? tickerPrices : fetchPrices(benchmark),
       fetchEodhdJson({
-        path: `/eod/${encodeURIComponent(toEodhdSymbol(ticker))}`,
-        params: {
-          from: startDate,
-          to: asOf,
-          period: "d",
-          fmt: "json",
-        },
-        apiToken,
-        fetchImpl,
-        cache,
-        waitUntil,
-        cacheTtlSeconds: historicalCacheTtl(asOf),
-        providerControl,
-        upstreamTimeoutMs,
-        sleepImpl,
-        randomImpl,
-      }),
-      fetchEodhdJson({
-        path: `/eod/${encodeURIComponent(toEodhdSymbol(benchmark))}`,
-        params: {
-          from: startDate,
-          to: asOf,
-          period: "d",
-          fmt: "json",
-        },
-        apiToken,
-        fetchImpl,
-        cache,
-        waitUntil,
-        cacheTtlSeconds: historicalCacheTtl(asOf),
-        providerControl,
-        upstreamTimeoutMs,
-        sleepImpl,
-        randomImpl,
-      }),
-      fetchEodhdJson({
+        ...providerOptions,
         path: "/news",
         params: {
           s: toEodhdSymbol(ticker),
@@ -131,17 +115,12 @@ export async function handleEquityResearchRequest(
           limit: String(NEWS_LIMIT * 3),
           fmt: "json",
         },
-        apiToken,
-        fetchImpl,
-        cache,
-        waitUntil,
-        cacheTtlSeconds: historicalCacheTtl(asOf),
         optional: true,
-        providerControl,
-        upstreamTimeoutMs,
-        sleepImpl,
-        randomImpl,
-      }),
+        upstreamTimeoutMs: Math.min(upstreamTimeoutMs, 2_500),
+      }).catch(() => ({
+        rows: [],
+        warning: "Headline context is unavailable for this run. The deterministic score is unaffected.",
+      })),
     ]);
 
     const prices = parsePriceRows(tickerResult.rows, asOf);
@@ -223,17 +202,16 @@ async function fetchEodhdJson({
 
   const upstreamQuery = new URLSearchParams(params);
   upstreamQuery.set("api_token", String(apiToken).trim());
-  let response = null;
-  let lastTransportError = null;
-  // The optional news call must not move the shared provider circuit: its
-  // failures could open it for the price calls, and its successes could mask
-  // a real outage. It still goes through beforeCall (budget and open circuit).
+  // News uses the same budget but cannot change the price provider's circuit.
   const breaker = optional ? null : providerControl;
+  const retries = optional ? 1 : MAX_PROVIDER_RETRIES;
+  let payload;
 
-  for (let attempt = 0; attempt <= MAX_PROVIDER_RETRIES; attempt += 1) {
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    await providerControl?.beforeCall?.();
+    let response;
     try {
-      await providerControl?.beforeCall?.();
-      response = await fetchWithTimeout(
+      ({ response, payload } = await fetchWithTimeout(
         fetchImpl,
         `${EODHD_BASE_URL}${path}?${upstreamQuery.toString()}`,
         {
@@ -244,17 +222,19 @@ async function fetchEodhdJson({
           },
         },
         upstreamTimeoutMs,
-      );
-      lastTransportError = null;
+      ));
     } catch (error) {
-      if (error instanceof EquityResearchError) throw error;
-      lastTransportError = error;
       await breaker?.failure?.();
-      if (attempt < MAX_PROVIDER_RETRIES) {
+      if (error instanceof EquityResearchError) throw error;
+      if (attempt < retries) {
         await sleepImpl(retryDelayMs(null, attempt, randomImpl));
         continue;
       }
-      break;
+      const timedOut = error?.name === "AbortError";
+      throw new EquityResearchError(
+        timedOut ? "The market-data provider timed out." : "The market-data provider could not be reached.",
+        { code: timedOut ? "provider_timeout" : "provider_unreachable", status: 502 },
+      );
     }
 
     if (response.ok) {
@@ -262,36 +242,13 @@ async function fetchEodhdJson({
       break;
     }
 
-    if ((response.status === 429 || response.status >= 500) && attempt < MAX_PROVIDER_RETRIES) {
+    await cancelResponseBody(response);
+    if (response.status === 429 || response.status >= 500) {
       await breaker?.failure?.();
-      await cancelResponseBody(response);
-      await sleepImpl(retryDelayMs(response.headers.get("Retry-After"), attempt, randomImpl));
-      response = null;
-      continue;
-    }
-    break;
-  }
-
-  if (!response && lastTransportError) {
-    if (optional) {
-      return {
-        rows: [],
-        warning: "Headline context could not be loaded; the deterministic score is unaffected.",
-      };
-    }
-    const timedOut = lastTransportError?.name === "AbortError";
-    throw new EquityResearchError(
-      timedOut ? "The market-data provider timed out." : "The market-data provider could not be reached.",
-      { code: timedOut ? "provider_timeout" : "provider_unreachable", status: 502 },
-    );
-  }
-
-  if (!response.ok) {
-    if (optional) {
-      return {
-        rows: [],
-        warning: "Headline context is unavailable for this run; the deterministic score is unaffected.",
-      };
+      if (attempt < retries) {
+        await sleepImpl(retryDelayMs(response.headers.get("Retry-After"), attempt, randomImpl));
+        continue;
+      }
     }
 
     const status =
@@ -314,30 +271,6 @@ async function fetchEodhdJson({
           : "The market-data provider returned an error.";
 
     throw new EquityResearchError(message, { code, status });
-  }
-
-  let payload;
-  try {
-    payload = await readBoundedJsonResponse(response, MAX_PROVIDER_RESPONSE_BYTES);
-  } catch (error) {
-    if (error instanceof EquityResearchError) throw error;
-    throw new EquityResearchError("The market-data provider returned invalid JSON.", {
-      code: "invalid_provider_payload",
-      status: 502,
-    });
-  }
-
-  if (!Array.isArray(payload)) {
-    if (optional) {
-      return {
-        rows: [],
-        warning: "Headline context returned an invalid payload; the deterministic score is unaffected.",
-      };
-    }
-    throw new EquityResearchError("The market-data provider returned an invalid payload.", {
-      code: "invalid_provider_payload",
-      status: 502,
-    });
   }
 
   if (cache) {
@@ -368,7 +301,25 @@ async function fetchWithTimeout(fetchImpl, url, init, timeoutMs) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
   try {
-    return await fetchImpl(url, { ...init, signal: controller.signal });
+    const response = await fetchImpl(url, { ...init, signal: controller.signal });
+    if (!response.ok) return { response };
+    // The fetch promise resolves at headers. Keep the signal armed through the body.
+    const payload = await readBoundedJsonResponse(response, MAX_PROVIDER_RESPONSE_BYTES);
+    if (!Array.isArray(payload)) {
+      throw new EquityResearchError("The market-data provider returned an invalid payload.", {
+        code: "invalid_provider_payload",
+        status: 502,
+      });
+    }
+    return { response, payload };
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      throw new EquityResearchError("The market-data provider returned invalid JSON.", {
+        code: "invalid_provider_payload",
+        status: 502,
+      });
+    }
+    throw error;
   } finally {
     clearTimeout(timer);
   }
@@ -411,7 +362,7 @@ async function cancelResponseBody(response) {
 }
 
 function retryDelayMs(retryAfter, attempt, randomImpl) {
-  const retryAfterSeconds = Number(retryAfter);
+  const retryAfterSeconds = retryAfter?.trim() ? Number(retryAfter) : NaN;
   if (Number.isFinite(retryAfterSeconds) && retryAfterSeconds >= 0) {
     return Math.min(2_000, retryAfterSeconds * 1_000);
   }

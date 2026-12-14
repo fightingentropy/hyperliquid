@@ -96,6 +96,14 @@ export function toNumber(value) {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+function optionalNumber(value) {
+  if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) {
+    return null;
+  }
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
 export function normalizePortfolio(rawPortfolio) {
   if (!Array.isArray(rawPortfolio)) {
     return {};
@@ -124,7 +132,7 @@ export function parseHistory(history) {
       }
 
       const timestamp = Number(entry[0]);
-      const value = toNumber(entry[1]);
+      const value = optionalNumber(entry[1]);
 
       if (!Number.isFinite(timestamp) || !Number.isFinite(value)) {
         return null;
@@ -137,15 +145,15 @@ export function parseHistory(history) {
 }
 
 export function latestValue(series) {
-  return series.length ? series[series.length - 1].value : 0;
+  return series.at(-1)?.value ?? null;
 }
 
 export function computeSeriesDelta(series, lookbackMs) {
   if (!series.length) {
     return {
-      latest: 0,
-      delta: 0,
-      baseValue: 0,
+      latest: null,
+      delta: null,
+      baseValue: null,
       baseTimestampMs: null,
     };
   }
@@ -287,24 +295,31 @@ export function buildSpotPriceMap(payload) {
   }
 
   const universeIndexByPair = new Map();
+  const universeIndexByName = new Map();
   for (const pair of meta.universe ?? []) {
     if (!Array.isArray(pair?.tokens) || pair.tokens.length < 2) {
       continue;
     }
 
     universeIndexByPair.set(`${pair.tokens[0]}-${pair.tokens[1]}`, pair.index);
+    if (pair.name) {
+      universeIndexByName.set(pair.name, pair.index);
+    }
   }
 
   const priceByUniverseIndex = new Map();
   for (const item of assetContexts) {
-    const match = String(item?.coin ?? "").match(/^@(\d+)$/);
-    if (!match) {
+    // Some spot markets have a named pair (e.g. PURR/USDC) instead of @index.
+    const coin = String(item?.coin ?? "");
+    const match = coin.match(/^@(\d+)$/);
+    const index = match ? Number(match[1]) : universeIndexByName.get(coin);
+    if (index === undefined) {
       continue;
     }
 
     const price = toNumber(item.midPx ?? item.markPx ?? item.prevDayPx);
     if (price > 0) {
-      priceByUniverseIndex.set(Number(match[1]), price);
+      priceByUniverseIndex.set(index, price);
     }
   }
 
@@ -370,8 +385,14 @@ function accumulateBalances(target, spotState) {
   }
 }
 
-export function buildHoldingsSnapshot({ spotState, subAccounts, spotMetaAndAssetCtxs, stakingSummary, hypeMid }) {
-  const prices = buildSpotPriceMap(spotMetaAndAssetCtxs);
+export function buildHoldingsSnapshot({
+  spotState,
+  subAccounts,
+  spotMetaAndAssetCtxs,
+  prices = buildSpotPriceMap(spotMetaAndAssetCtxs),
+  stakingSummary,
+  hypeMid,
+}) {
   const totals = new Map();
 
   accumulateBalances(totals, spotState);
@@ -470,27 +491,31 @@ export function resolveHypeMid(mids) {
 }
 
 export function buildWalletMetrics({ portfolio, holdingsSnapshot, stakingSummary, hypeMid, positionSnapshot }) {
-  const spotUsd = holdingsSnapshot?.totalValueUsd ?? 0;
+  const spotUsd = holdingsSnapshot?.totalValueUsd ?? null;
   const stakedTokens =
     toNumber(stakingSummary?.delegated) +
     toNumber(stakingSummary?.undelegated) +
     toNumber(stakingSummary?.totalPendingWithdrawal);
-  const stakedUsd = stakedTokens * (Number.isFinite(hypeMid) ? hypeMid : 0);
+  const stakedUsd = stakingSummary && Number.isFinite(hypeMid) && hypeMid > 0
+    ? stakedTokens * hypeMid
+    : null;
 
-  const perpAccountValueSeries = parseHistory(portfolio.perpAllTime?.accountValueHistory);
-  const totalPnlSeries = parseHistory(portfolio.allTime?.pnlHistory);
+  const perpAccountValueSeries = parseHistory(portfolio?.perpAllTime?.accountValueHistory);
+  const totalPnlSeries = parseHistory(portfolio?.allTime?.pnlHistory);
   const perpsEquityUsd = latestValue(perpAccountValueSeries);
   const realizedAllTimeUsd = latestValue(totalPnlSeries);
   const delta24h = computeSeriesDelta(totalPnlSeries, 24 * 60 * 60 * 1000);
   const delta7d = computeSeriesDelta(totalPnlSeries, 7 * 24 * 60 * 60 * 1000);
-  const totalEquityUsd = spotUsd + stakedUsd + perpsEquityUsd;
+  const totalEquityUsd = [spotUsd, stakedUsd, perpsEquityUsd].every(Number.isFinite)
+    ? spotUsd + stakedUsd + perpsEquityUsd
+    : null;
   const longExposureUsd = positionSnapshot?.longExposureUsd ?? 0;
   const shortExposureUsd = positionSnapshot?.shortExposureUsd ?? 0;
   const totalExposureUsd = longExposureUsd + shortExposureUsd;
   const netExposureUsd = longExposureUsd - shortExposureUsd;
   const magnitudePct = totalExposureUsd > 0 ? (Math.abs(netExposureUsd) / totalExposureUsd) * 100 : 0;
 
-  let biasLabel = "Neutral";
+  let biasLabel = positionSnapshot ? "Neutral" : null;
   if (totalExposureUsd > 0) {
     if (netExposureUsd > 0) {
       biasLabel = `Net Long ${magnitudePct.toFixed(1)}%`;
@@ -509,11 +534,11 @@ export function buildWalletMetrics({ portfolio, holdingsSnapshot, stakingSummary
     realizedDelta24hPct: computePercentDelta(delta24h.delta, delta24h.baseValue),
     realizedDelta7dUsd: delta7d.delta,
     realizedDelta7dPct: computePercentDelta(delta7d.delta, delta7d.baseValue),
-    marginUsedUsd: positionSnapshot?.marginUsedUsd ?? 0,
+    marginUsedUsd: positionSnapshot?.marginUsedUsd ?? null,
     marginUsedPct:
-      perpsEquityUsd > 0 ? ((positionSnapshot?.marginUsedUsd ?? 0) / perpsEquityUsd) * 100 : null,
+      positionSnapshot && perpsEquityUsd > 0 ? (positionSnapshot.marginUsedUsd / perpsEquityUsd) * 100 : null,
     effectiveLeverage:
-      perpsEquityUsd > 0 ? (positionSnapshot?.totalNotionalUsd ?? 0) / perpsEquityUsd : null,
+      positionSnapshot && perpsEquityUsd > 0 ? positionSnapshot.totalNotionalUsd / perpsEquityUsd : null,
     biasLabel,
     longPct: totalExposureUsd > 0 ? (longExposureUsd / totalExposureUsd) * 100 : 0,
     shortPct: totalExposureUsd > 0 ? (shortExposureUsd / totalExposureUsd) * 100 : 0,
@@ -523,9 +548,12 @@ export function buildWalletMetrics({ portfolio, holdingsSnapshot, stakingSummary
 }
 
 export function buildCompositionSlices(metrics) {
-  const spotUsd = Math.max(0, metrics?.spotUsd ?? 0);
-  const stakedUsd = Math.max(0, metrics?.stakedUsd ?? 0);
-  const perpsUsd = Math.max(0, metrics?.perpsEquityUsd ?? 0);
+  if (![metrics?.spotUsd, metrics?.stakedUsd, metrics?.perpsEquityUsd].every(Number.isFinite)) {
+    return [];
+  }
+  const spotUsd = Math.max(0, metrics.spotUsd);
+  const stakedUsd = Math.max(0, metrics.stakedUsd);
+  const perpsUsd = Math.max(0, metrics.perpsEquityUsd);
   const total = spotUsd + stakedUsd + perpsUsd;
 
   return [
@@ -946,9 +974,12 @@ export function buildTransactionRows(entries, currentWalletAddress) {
       const delta = entry?.delta ?? {};
       const from = delta.user ?? delta.from ?? delta.source ?? delta.sourceUser ?? delta.sender ?? null;
       const to = delta.destination ?? delta.to ?? delta.target ?? delta.recipient ?? null;
-      const token = delta.token ?? delta.coin ?? delta.asset ?? delta.feeToken ?? "—";
-      const amount = toNumber(delta.amount ?? delta.sz ?? delta.delta ?? delta.usdcValue);
-      const usdValue = toNumber(delta.usdcValue);
+      // Bridge deposits and withdrawals carry the amount in usdc. For other
+      // assets a USD valuation alone does not tell us the token quantity.
+      const isUsdc = delta.type === "deposit" || delta.type === "withdraw" || delta.usdc != null;
+      const token = delta.token ?? delta.coin ?? delta.asset ?? (isUsdc ? "USDC" : "—");
+      const amount = optionalNumber(delta.amount ?? delta.sz ?? delta.delta ?? delta.usdc);
+      const usdValue = optionalNumber(delta.usdcValue ?? (token === "USDC" ? amount : null));
 
       return {
         id: `${entry?.hash ?? "tx"}:${entry?.time ?? 0}`,
@@ -959,7 +990,7 @@ export function buildTransactionRows(entries, currentWalletAddress) {
         to,
         token,
         amount,
-        usdValue: Number.isFinite(usdValue) ? usdValue : null,
+        usdValue,
         currentWalletAddress,
       };
     })

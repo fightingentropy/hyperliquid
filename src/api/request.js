@@ -84,12 +84,12 @@ function pruneRequestCache() {
 }
 
 export async function requestJson(url, init, options = {}) {
-  const { cacheTtlMs = 0, dedupe = true } = options;
+  const { cacheTtlMs = 0, dedupe = true, forceRefresh = false, acceptCached } = options;
   const cacheKey = cacheTtlMs > 0 || dedupe ? buildRequestCacheKey(url, init) : null;
 
-  if (cacheKey && cacheTtlMs > 0) {
+  if (!forceRefresh && cacheKey && cacheTtlMs > 0) {
     const cachedData = readCachedJson(cacheKey);
-    if (cachedData !== undefined) {
+    if (cachedData !== undefined && (!acceptCached || acceptCached(cachedData))) {
       return cachedData;
     }
   }
@@ -102,7 +102,7 @@ export async function requestJson(url, init, options = {}) {
   }
 
   // The timer stays armed until the body is read, so a stalled body also aborts.
-  const { timer, detach, request } = fetchWithTimeout(url, init);
+  const { timer, detach, request } = fetchWithTimeout(url, forceRefresh ? { ...init, cache: "no-cache" } : init);
   const requestPromise = request
     .then(async (response) => {
       if (!response.ok) {

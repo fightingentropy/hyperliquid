@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseEnv } from "node:util";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { handleEquityResearchRequest } from "./src/server/equityResearchService.js";
@@ -299,31 +300,15 @@ function qwantifyAssetProxyPlugin() {
   };
 }
 
-function readLocalResearchToken() {
-  const processToken =
-    process.env.EODHD_API_TOKEN || process.env.EODHD_API_KEY;
-
-  if (processToken) {
-    return processToken;
-  }
-
-  if (!fs.existsSync(localDevVarsPath)) {
-    return "";
-  }
-
-  const match = fs
-    .readFileSync(localDevVarsPath, "utf8")
-    .split(/\r?\n/)
-    .find((line) => /^\s*EODHD_API_(?:TOKEN|KEY)\s*=/.test(line));
-
-  if (!match) {
-    return "";
-  }
-
-  return match
-    .replace(/^[^=]+=/, "")
-    .trim()
-    .replace(/^(["'])(.*)\1$/, "$2");
+function readLocalResearchConfig() {
+  const local = fs.existsSync(localDevVarsPath)
+    ? parseEnv(fs.readFileSync(localDevVarsPath, "utf8"))
+    : {};
+  return {
+    apiToken: process.env.EODHD_API_TOKEN || process.env.EODHD_API_KEY ||
+      local.EODHD_API_TOKEN || local.EODHD_API_KEY,
+    enabled: (process.env.RESEARCH_ALLOW_LOCAL_DEV ?? local.RESEARCH_ALLOW_LOCAL_DEV) === "true",
+  };
 }
 
 function readNodeRequestBody(req, maxBytes = 4096) {
@@ -358,11 +343,27 @@ function readNodeRequestBody(req, maxBytes = 4096) {
   });
 }
 
+function liquidationApiDevPlugin() {
+  return {
+    name: "liquidation-api-dev",
+    configureServer(server) {
+      // Only the Pages runtime has the D1 binding. This endpoint isn't part
+      // of the upstream API used by the generic /api proxy.
+      server.middlewares.use("/api/liquidations", (_req, res) => {
+        res.writeHead(503, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify({
+          message: "The liquidation map needs Cloudflare Pages and D1. See docs/liquidations.md for local setup.",
+        }));
+      });
+    },
+  };
+}
+
 function researchApiDevPlugin() {
   return {
     name: "equity-research-api-dev",
     configureServer(server) {
-      const apiToken = readLocalResearchToken();
+      const { apiToken, enabled } = readLocalResearchConfig();
 
       server.middlewares.use(async (req, res, next) => {
         const requestUrl = new URL(
@@ -385,6 +386,11 @@ function researchApiDevPlugin() {
             }
           }
 
+          // The opt-in applies only to direct loopback connections, even if Vite is
+          // started with a host override. Pages handles its own Access verification.
+          const localDev = enabled &&
+            ["localhost", "127.0.0.1"].includes(requestUrl.hostname) &&
+            ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress);
           const body = req.method === "POST" ? await readNodeRequestBody(req) : undefined;
           const response = await handleEquityResearchRequest(
             new Request(requestUrl, {
@@ -392,7 +398,7 @@ function researchApiDevPlugin() {
               headers,
               body,
             }),
-            { apiToken },
+            { apiToken, principal: localDev ? "local-development" : null },
           );
           const responseBody = Buffer.from(await response.arrayBuffer());
 
@@ -420,52 +426,8 @@ function researchApiDevPlugin() {
   };
 }
 
-function manualChunks(id) {
-  if (!id.includes("node_modules")) {
-    return undefined;
-  }
-
-  if (
-    id.includes("/recharts/") ||
-    id.includes("/d3-") ||
-    id.includes("/internmap/") ||
-    id.includes("/robust-predicates/") ||
-    id.includes("/victory-vendor/")
-  ) {
-    return "charting";
-  }
-
-  if (
-    id.includes("/react-router/") ||
-    id.includes("/react-router-dom/")
-  ) {
-    return "router";
-  }
-
-  if (
-    id.includes("/react/") ||
-    id.includes("/react-dom/") ||
-    id.includes("/scheduler/")
-  ) {
-    return "react-vendor";
-  }
-
-  if (id.includes("/lucide-react/")) {
-    return "icons";
-  }
-
-  return "vendor";
-}
-
 export default defineConfig({
-  plugins: [react(), researchApiDevPlugin(), qwantifyAssetProxyPlugin()],
-  build: {
-    rollupOptions: {
-      output: {
-        manualChunks,
-      },
-    },
-  },
+  plugins: [react(), researchApiDevPlugin(), liquidationApiDevPlugin(), qwantifyAssetProxyPlugin()],
   server: {
     host: "127.0.0.1",
     port: 4173,

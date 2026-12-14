@@ -38,7 +38,7 @@ function formatPriceTick(value) {
   return `$${Intl.NumberFormat(undefined, { maximumFractionDigits }).format(value)}`;
 }
 
-function TooltipBody({ active, payload, mode, assetLabel, bucketMs }) {
+function TooltipBody({ active, payload, mode, assetLabel, bucketMs, showPrice }) {
   if (!active || !payload?.length) {
     return null;
   }
@@ -64,7 +64,7 @@ function TooltipBody({ active, payload, mode, assetLabel, bucketMs }) {
       </div>
 
       <div className="space-y-1">
-        {Number.isFinite(point.closePrice) ? (
+        {showPrice && Number.isFinite(point.closePrice) ? (
           <div className="flex items-center justify-between gap-4">
             <span className="text-muted-foreground">
               {mode === "interval" ? `${assetLabel} price:` : "Price:"}
@@ -223,6 +223,8 @@ export default function MarketFlowChart({
   height = 360,
 }) {
   const tickInterval = getTickInterval(chartWindow, data.length);
+  // Interval has no legend. Its price line and scale are always shown together.
+  const showPrice = mode === "interval" || seriesVisibility.price;
   const initialDimension = { width: -1, height };
 
   return (
@@ -260,7 +262,7 @@ export default function MarketFlowChart({
             tickFormatter={formatPriceTick}
             width={58}
             domain={["auto", "auto"]}
-            hide={!seriesVisibility.price}
+            hide={!showPrice}
           />
           <ReferenceLine
             yAxisId="left"
@@ -272,6 +274,7 @@ export default function MarketFlowChart({
           <Tooltip
             content={
               <TooltipBody
+                showPrice={showPrice}
                 mode={mode}
                 assetLabel={assetLabel}
                 bucketMs={(chartWindow === "30d" ? 4 : 1) * 60 * 60 * 1000}
@@ -341,7 +344,7 @@ export default function MarketFlowChart({
                 connectNulls
                 name="Price"
                 isAnimationActive={false}
-                hide={!seriesVisibility.price}
+                hide={!showPrice}
               />
             </>
           ) : null}
@@ -389,7 +392,7 @@ export default function MarketFlowChart({
                 connectNulls
                 name="Price"
                 isAnimationActive={false}
-                hide={!seriesVisibility.price}
+                hide={!showPrice}
               />
             </>
           ) : null}

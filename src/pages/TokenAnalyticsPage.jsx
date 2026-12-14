@@ -75,6 +75,7 @@ function useTokenSelection(spotTokens) {
       return;
     }
 
+    setRefreshNonce(0);
     setToken(nextToken);
   };
 
@@ -90,10 +91,14 @@ function useTokenSelection(spotTokens) {
 }
 
 function useTokenResource(kind, selection, request) {
-  return usePollingResource(() => request(selection.token), [selection.token, selection.refreshNonce], {
-    enabled: selection.isSupported,
-    cacheKey: `token-analytics:${kind}:${selection.token}`,
-  });
+  return usePollingResource(
+    () => request(selection.token, { forceRefresh: selection.refreshNonce > 0 }),
+    [selection.token, selection.refreshNonce],
+    {
+      enabled: selection.isSupported,
+      cacheKey: `token-analytics:${kind}:${selection.token}`,
+    },
+  );
 }
 
 function TokenPicker({ selection, listId, busy, label }) {

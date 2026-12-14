@@ -19,6 +19,7 @@ export default {
     const result = await runSweep({
       db: env.DB,
       wallets: walletList.addresses,
+      sampledAt: Date.parse(walletList.generatedAt),
       tracked: HYPERLIQUID_LIQUIDATION_SYMBOLS,
       batchSize: parseBatchSize(env.BATCH_SIZE),
     });

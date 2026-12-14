@@ -2,6 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import App from "./App";
+import { initializeTheme } from "./lib/theme";
 import "./styles.css";
 
 const LOCAL_SERVICE_WORKER_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
@@ -48,8 +49,7 @@ async function cleanupLocalServiceWorkers() {
 
 void cleanupLocalServiceWorkers();
 
-document.documentElement.dataset.theme = "dark";
-document.documentElement.classList.add("dark");
+initializeTheme();
 
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>

@@ -19,6 +19,7 @@ import ButtonGroup from "../components/ButtonGroup";
 import DeferredMount from "../components/DeferredMount";
 import WalletPickerPanel from "../components/WalletPickerPanel";
 import {
+  WalletErrorState,
   WalletHoldingsPanel,
   WalletNotionalDeltasPanel,
   WalletOrdersPanel,
@@ -56,8 +57,13 @@ import { formatCurrency, shortAddress } from "../lib/formatters";
 const WalletPerformanceChart = lazy(() => import("../components/WalletPerformanceChart"));
 const WalletCompositionCard = lazy(() => import("../components/WalletCompositionCard"));
 
-function errorMessage(error, fallback) {
-  return error instanceof Error ? error.message : fallback;
+function panelStatus(resource, label) {
+  const detail = resource.error instanceof Error ? ` ${resource.error.message}` : "";
+  return {
+    loading: resource.isLoading,
+    error: resource.error ? `Unable to load ${label}.${detail}` : null,
+    onRetry: resource.retry,
+  };
 }
 
 function ChartLoadingState({ height = 340 }) {
@@ -130,7 +136,13 @@ export default function WalletPage() {
   );
 
   const portfolioResource = usePollingResource(
-    () => fetchPortfolio({ user: walletAddress }),
+    async () => {
+      const result = await fetchPortfolio({ user: walletAddress });
+      if (!Array.isArray(result)) {
+        throw new Error("Portfolio data is missing.");
+      }
+      return result;
+    },
     [walletAddress],
     {
       enabled: validAddress,
@@ -148,6 +160,10 @@ export default function WalletPage() {
         fetchDelegatorSummary({ user: walletAddress }),
         fetchAllMids(),
       ]);
+
+      if (!Array.isArray(spotState?.balances) || !stakingSummary || !Array.isArray(spotMetaAndAssetCtxs?.[1])) {
+        throw new Error("Spot or staking data is incomplete.");
+      }
 
       return {
         spotMetaAndAssetCtxs,
@@ -247,26 +263,13 @@ export default function WalletPage() {
     [positionsResource.data],
   );
 
-  const hypeMid = holdingsBundleResource.data?.hypeMid ?? 0;
-
   const holdingsSnapshot = useMemo(() => {
     if (!holdingsBundleResource.data) {
-      return {
-        holdings: [],
-        stakingEntries: [],
-        sourceWalletCount: 1,
-        totalValueUsd: 0,
-      };
+      return null;
     }
 
-    return buildHoldingsSnapshot({
-      spotState: holdingsBundleResource.data.spotState,
-      subAccounts: holdingsBundleResource.data.subAccounts,
-      spotMetaAndAssetCtxs: holdingsBundleResource.data.spotMetaAndAssetCtxs,
-      stakingSummary: holdingsBundleResource.data.stakingSummary,
-      hypeMid,
-    });
-  }, [holdingsBundleResource.data, hypeMid]);
+    return buildHoldingsSnapshot(holdingsBundleResource.data);
+  }, [holdingsBundleResource.data]);
 
   const walletMetrics = useMemo(
     () =>
@@ -274,10 +277,10 @@ export default function WalletPage() {
         portfolio,
         holdingsSnapshot,
         stakingSummary: holdingsBundleResource.data?.stakingSummary,
-        hypeMid,
-        positionSnapshot,
+        hypeMid: holdingsBundleResource.data?.hypeMid,
+        positionSnapshot: positionsResource.hasLoaded ? positionSnapshot : null,
       }),
-    [portfolio, holdingsSnapshot, holdingsBundleResource.data, hypeMid, positionSnapshot],
+    [portfolio, holdingsSnapshot, holdingsBundleResource.data, positionSnapshot, positionsResource.hasLoaded],
   );
 
   const compositionSlices = useMemo(
@@ -349,12 +352,35 @@ export default function WalletPage() {
     );
   }
 
+  const failedSources = [
+    ["portfolio", portfolioResource],
+    ["holdings", holdingsBundleResource],
+    ["positions", positionsResource],
+  ].filter(([, resource]) => resource.error);
+  const hasUnpricedBalances = holdingsSnapshot?.holdings.some(
+    (holding) => holding.total !== 0 && holding.valueUsd === null,
+  );
+  const composition = compositionSlices.length ? (
+    <DeferredMount fallback={<CompositionLoadingState />}>
+      <Suspense fallback={<CompositionLoadingState />}>
+        <WalletCompositionCard slices={compositionSlices} />
+      </Suspense>
+    </DeferredMount>
+  ) : portfolioResource.isLoading || holdingsBundleResource.isLoading ? (
+    <CompositionLoadingState />
+  ) : (
+    <div className="rounded-sm border border-border bg-card p-4 text-sm text-muted-foreground">
+      Account composition unavailable.
+    </div>
+  );
+
   return (
     <div className="space-y-6">
       {resolveResource.error ? (
-        <div className="rounded-sm border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
-          {errorMessage(resolveResource.error, "Unable to resolve this wallet in Hyperliquid.")}
-        </div>
+        <WalletErrorState
+          message={panelStatus(resolveResource, "wallet details").error}
+          onRetry={resolveResource.retry}
+        />
       ) : null}
 
       <div className="space-y-1">
@@ -362,15 +388,26 @@ export default function WalletPage() {
         <p className="text-xs text-muted-foreground">Snapshot • Spot + Perps + Staked</p>
       </div>
 
-      <div className="lg:hidden">
-        <DeferredMount fallback={<CompositionLoadingState />}>
-          <Suspense fallback={<CompositionLoadingState />}>
-            <WalletCompositionCard slices={compositionSlices} />
-          </Suspense>
-        </DeferredMount>
-      </div>
+      {failedSources.length > 0 ? (
+        <WalletErrorState
+          message={`Account overview incomplete. Unable to load ${failedSources.map(([label]) => label).join(", ")}.`}
+          onRetry={() => failedSources.forEach(([, resource]) => resource.retry())}
+        />
+      ) : null}
+      {hasUnpricedBalances ? (
+        <p className="text-xs text-muted-foreground">
+          Equity and allocation exclude spot balances without a price. See Holdings for details.
+        </p>
+      ) : null}
+      <div className="lg:hidden">{composition}</div>
 
-      <WalletOverviewGrid metrics={walletMetrics} slices={compositionSlices} />
+      <WalletOverviewGrid
+        metrics={walletMetrics}
+        slices={compositionSlices}
+        portfolioLoading={portfolioResource.isLoading}
+        holdingsLoading={holdingsBundleResource.isLoading}
+        positionsLoading={positionsResource.isLoading}
+      />
 
       <div className="space-y-4">
         <div>
@@ -413,25 +450,26 @@ export default function WalletPage() {
             </div>
 
             <div className="p-4">
-              <DeferredMount fallback={<ChartLoadingState />}>
-                <Suspense fallback={<ChartLoadingState />}>
-                  <WalletPerformanceChart
-                    data={performanceSeries}
-                    metric={performanceMetric}
-                    loading={portfolioResource.isLoading}
-                  />
-                </Suspense>
-              </DeferredMount>
+              {portfolioResource.error ? (
+                <WalletErrorState
+                  message={panelStatus(portfolioResource, "performance history").error}
+                  onRetry={portfolioResource.retry}
+                />
+              ) : (
+                <DeferredMount fallback={<ChartLoadingState />}>
+                  <Suspense fallback={<ChartLoadingState />}>
+                    <WalletPerformanceChart
+                      data={performanceSeries}
+                      metric={performanceMetric}
+                      loading={portfolioResource.isLoading}
+                    />
+                  </Suspense>
+                </DeferredMount>
+              )}
             </div>
           </div>
 
-          <div className="hidden lg:block">
-            <DeferredMount fallback={<CompositionLoadingState />}>
-              <Suspense fallback={<CompositionLoadingState />}>
-                <WalletCompositionCard slices={compositionSlices} />
-              </Suspense>
-            </DeferredMount>
-          </div>
+          <div className="hidden lg:block">{composition}</div>
         </div>
       </div>
 
@@ -443,61 +481,39 @@ export default function WalletPage() {
           snapshot={positionSnapshot}
           viewMode={positionsView}
           onViewModeChange={setPositionsView}
-          loading={positionsResource.isLoading}
-          error={
-            positionsResource.error
-              ? errorMessage(positionsResource.error, "Failed to load positions.")
-              : null
-          }
+          {...panelStatus(positionsResource, "positions")}
         />
       ) : null}
 
       {selectedTab === "orders" ? (
         <WalletOrdersPanel
           groups={orderGroups}
-          loading={openOrdersResource.isLoading}
-          error={
-            openOrdersResource.error
-              ? errorMessage(openOrdersResource.error, "Failed to load open orders.")
-              : null
-          }
+          {...panelStatus(openOrdersResource, "open orders")}
         />
       ) : null}
 
       {selectedTab === "holdings" ? (
         <WalletHoldingsPanel
           snapshot={holdingsSnapshot}
-          loading={holdingsBundleResource.isLoading}
-          error={
-            holdingsBundleResource.error
-              ? errorMessage(holdingsBundleResource.error, "Failed to load holdings.")
-              : null
-          }
+          {...panelStatus(holdingsBundleResource, "holdings")}
         />
       ) : null}
 
       {selectedTab === "trades" ? (
         <WalletTradesPanel
+          key={normalizedWalletAddress}
           fills={tradeRows}
           twaps={twapHistoryResource.data}
-          loading={tradeFillsResource.isLoading || twapHistoryResource.isLoading}
-          error={
-            tradeFillsResource.error
-              ? errorMessage(tradeFillsResource.error, "Failed to load trades.")
-              : null
-          }
+          {...panelStatus(tradeFillsResource, "trades")}
+          twapStatus={panelStatus(twapHistoryResource, "TWAP history")}
         />
       ) : null}
 
       {selectedTab === "transactions" ? (
         <WalletTransactionsPanel
+          key={normalizedWalletAddress}
           rows={transactionRows}
-          loading={transactionsResource.isLoading}
-          error={
-            transactionsResource.error
-              ? errorMessage(transactionsResource.error, "Failed to load transactions.")
-              : null
-          }
+          {...panelStatus(transactionsResource, "transactions")}
           currentWalletAddress={walletAddress}
         />
       ) : null}
@@ -505,41 +521,26 @@ export default function WalletPage() {
       {selectedTab === "performance" ? (
         <WalletPerformanceBreakdownPanel
           rows={assetPerformanceRows}
-          loading={fillsResource.isLoading}
-          error={
-            fillsResource.error
-              ? errorMessage(fillsResource.error, "Failed to load asset performance.")
-              : null
-          }
+          {...panelStatus(fillsResource, "asset performance")}
         />
       ) : null}
 
       {selectedTab === "statistics" ? (
         <WalletStatisticsPanel
           stats={tradeStatistics}
-          loading={fillsResource.isLoading}
-          error={
-            fillsResource.error
-              ? errorMessage(fillsResource.error, "Failed to load trade statistics.")
-              : null
-          }
+          {...panelStatus(fillsResource, "trade statistics")}
         />
       ) : null}
 
       {walletId ? (
         <WalletNotionalDeltasPanel
           payload={notionalDeltasResource.data}
-          loading={notionalDeltasResource.isLoading}
-          error={
-            notionalDeltasResource.error
-              ? errorMessage(notionalDeltasResource.error, "Failed to load notional deltas.")
-              : null
-          }
+          {...panelStatus(notionalDeltasResource, "notional deltas")}
         />
       ) : null}
 
       <div className="rounded-sm border border-border bg-card px-4 py-3 text-xs text-muted-foreground">
-        Wallet {shortAddress(walletAddress)} • Spot value {formatCurrency(holdingsSnapshot.totalValueUsd, 2)} •
+        Wallet {shortAddress(walletAddress)} • Spot value {formatCurrency(walletMetrics.spotUsd, 2)} •
         Perp equity {formatCurrency(walletMetrics.perpsEquityUsd, 2)}
       </div>
     </div>

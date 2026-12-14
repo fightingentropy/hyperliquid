@@ -131,6 +131,76 @@ describe("equity research service", () => {
     expect(payload.warnings[0]).toContain("deterministic score is unaffected");
   });
 
+  it.each([
+    ["invalid JSON", () => new Response("not JSON")],
+    ["an invalid shape", () => Response.json({})],
+    ["an oversized body", () => new Response("[]", { headers: { "Content-Length": "3000000" } })],
+  ])("keeps the analysis when news returns %s", async (_name, news) => {
+    const fetchImpl = async (url) =>
+      url.includes("/news?") ? news() : Response.json(providerRows());
+    const response = await handleEquityResearchRequest(
+      request({ ticker: "TEST", as_of: "2025-04-10" }),
+      authenticated({ apiToken: "test", fetchImpl }),
+    );
+    expect(response.status).toBe(200);
+    const payload = await response.json();
+    expect(payload.evidence.headlines).toEqual([]);
+    expect(payload.warnings).toHaveLength(1);
+  });
+
+  it("keeps the timeout active after headers and degrades stalled news to a warning", async () => {
+    const aborted = vi.fn();
+    const fetchImpl = async (url, { signal }) => {
+      if (!url.includes("/news?")) return Response.json(providerRows());
+      return new Response(new ReadableStream({
+        start(controller) {
+          signal.addEventListener("abort", () => {
+            aborted();
+            controller.error(signal.reason);
+          });
+        },
+      }));
+    };
+    const response = await handleEquityResearchRequest(
+      request({ ticker: "TEST", as_of: "2025-04-10" }),
+      authenticated({ apiToken: "test", fetchImpl, upstreamTimeoutMs: 5, sleepImpl: async () => {} }),
+    );
+    expect(response.status).toBe(200);
+    expect(aborted).toHaveBeenCalledTimes(2);
+    expect((await response.json()).warnings).toHaveLength(1);
+  });
+
+  it("shares a single price request when analyzing the benchmark itself", async () => {
+    const fetchImpl = vi.fn(async (url) =>
+      Response.json(url.includes("/news?") ? [] : providerRows()));
+    const response = await handleEquityResearchRequest(
+      request({ ticker: "SPY", as_of: "2025-04-10" }),
+      authenticated({ apiToken: "test", fetchImpl }),
+    );
+    expect(response.status).toBe(200);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it("backs off when Retry-After is absent on server and transport errors", async () => {
+    let attempt = 0;
+    const sleepImpl = vi.fn();
+    const fetchImpl = async (url) => {
+      if (url.includes("/news?")) return Response.json([]);
+      if (url.includes("TEST.US")) {
+        attempt += 1;
+        if (attempt === 1) return new Response(null, { status: 503 });
+        if (attempt === 2) throw new Error("connection lost");
+      }
+      return Response.json(providerRows());
+    };
+    const response = await handleEquityResearchRequest(
+      request({ ticker: "TEST", as_of: "2025-04-10" }),
+      authenticated({ apiToken: "test", fetchImpl, sleepImpl, randomImpl: () => 0 }),
+    );
+    expect(response.status).toBe(200);
+    expect(sleepImpl.mock.calls).toEqual([[250], [500]]);
+  });
+
   it("enforces the body limit even when Content-Length is absent", async () => {
     const fetchImpl = vi.fn();
     const oversized = new Request("https://example.com/api/research/analyze", {
@@ -259,6 +329,7 @@ describe("equity research service", () => {
     expect(providerControl.failure).toHaveBeenCalledTimes(2);
     expect(providerControl.success).toHaveBeenCalledTimes(2);
     expect(sleepImpl).toHaveBeenCalledTimes(3);
+    expect(sleepImpl.mock.calls).toEqual([[0], [0], [0]]);
   });
 
   it("does not let optional news failures or successes move the provider circuit", async () => {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 const RESOURCE_CACHE = new Map();
 const RESOURCE_CACHE_MAX_ENTRIES = 150;
@@ -13,7 +13,7 @@ function readCachedResource(cacheKey, staleTimeMs) {
     return undefined;
   }
 
-  if (Date.now() - cachedEntry.timestamp > staleTimeMs) {
+  if (Date.now() - cachedEntry.timestamp >= staleTimeMs) {
     RESOURCE_CACHE.delete(cacheKey);
     return undefined;
   }
@@ -74,17 +74,19 @@ export function usePollingResource(request, dependencies, options = {}) {
     pauseInBackground = intervalMs > 0,
   } = options;
   const requestRef = useRef(request);
-  const initialDataRef = useRef(initialData);
+  const retryRef = useRef(null);
+  const retry = useCallback(() => retryRef.current?.(), []);
   requestRef.current = request;
-  initialDataRef.current = initialData;
   const dependencyKey = JSON.stringify(dependencies);
+  const resourceKey = JSON.stringify([enabled, cacheKey || dependencyKey, staleTimeMs]);
 
   const buildInitialState = () => {
     const cachedData = readCachedResource(cacheKey, staleTimeMs);
     const hasLoaded = cachedData !== undefined;
 
     return {
-      data: hasLoaded ? cachedData : initialDataRef.current,
+      resourceKey,
+      data: hasLoaded ? cachedData : initialData,
       error: null,
       isLoading: enabled && !hasLoaded,
       isRefreshing: false,
@@ -94,29 +96,11 @@ export function usePollingResource(request, dependencies, options = {}) {
 
   const [state, setState] = useState(buildInitialState);
 
-  useEffect(() => {
-    if (!enabled) {
-      const cachedData = readCachedResource(cacheKey, staleTimeMs);
-      setState({
-        data: cachedData ?? initialDataRef.current,
-        error: null,
-        isLoading: false,
-        isRefreshing: false,
-        hasLoaded: cachedData !== undefined,
-      });
-      return;
-    }
-
-    const cachedData = readCachedResource(cacheKey, staleTimeMs);
-    const hasLoaded = cachedData !== undefined;
-    setState({
-      data: hasLoaded ? cachedData : initialDataRef.current,
-      error: null,
-      isLoading: !hasLoaded,
-      isRefreshing: false,
-      hasLoaded,
-    });
-  }, [enabled, cacheKey, staleTimeMs]);
+  // Never let a new selection render or run effects with the previous key's data.
+  // React retries this component immediately, before committing its children.
+  if (state.resourceKey !== resourceKey) {
+    setState(buildInitialState());
+  }
 
   useEffect(() => {
     if (!enabled) {
@@ -127,13 +111,14 @@ export function usePollingResource(request, dependencies, options = {}) {
     let intervalId;
     const loadGate = createLatestLoadGate();
 
-    const load = async (isRefresh) => {
+    const load = async (reason) => {
       const loadId = loadGate.begin();
 
-      if (!isRefresh) {
+      if (reason === "initial") {
         const cachedData = readCachedResource(cacheKey, staleTimeMs);
         if (cachedData !== undefined) {
           setState({
+            resourceKey,
             data: cachedData,
             error: null,
             isLoading: false,
@@ -146,13 +131,13 @@ export function usePollingResource(request, dependencies, options = {}) {
 
       setState((previous) => ({
         ...previous,
-        isLoading: !previous.hasLoaded && !isRefresh,
-        isRefreshing: previous.hasLoaded || isRefresh,
+        isLoading: !previous.hasLoaded,
+        isRefreshing: previous.hasLoaded,
         error: null,
       }));
 
       try {
-        const data = await requestRef.current();
+        const data = await requestRef.current({ isRetry: reason === "retry" });
 
         if (!isActive || !loadGate.isLatest(loadId)) {
           return;
@@ -160,6 +145,7 @@ export function usePollingResource(request, dependencies, options = {}) {
 
         writeCachedResource(cacheKey, data);
         setState({
+          resourceKey,
           data,
           error: null,
           isLoading: false,
@@ -180,7 +166,8 @@ export function usePollingResource(request, dependencies, options = {}) {
       }
     };
 
-    void load(false);
+    retryRef.current = () => load("retry");
+    void load("initial");
 
     if (intervalMs > 0) {
       intervalId = window.setInterval(() => {
@@ -188,7 +175,7 @@ export function usePollingResource(request, dependencies, options = {}) {
           return;
         }
 
-        void load(true);
+        void load("refresh");
       }, intervalMs);
     }
 
@@ -197,7 +184,7 @@ export function usePollingResource(request, dependencies, options = {}) {
         return;
       }
 
-      void load(true);
+      void load("refresh");
     };
 
     if (pauseInBackground && typeof document !== "undefined") {
@@ -206,6 +193,7 @@ export function usePollingResource(request, dependencies, options = {}) {
 
     return () => {
       isActive = false;
+      retryRef.current = null;
       if (intervalId) {
         window.clearInterval(intervalId);
       }
@@ -213,7 +201,7 @@ export function usePollingResource(request, dependencies, options = {}) {
         document.removeEventListener("visibilitychange", handleVisibilityChange);
       }
     };
-  }, [enabled, intervalMs, pauseInBackground, cacheKey, staleTimeMs, dependencyKey]);
+  }, [enabled, intervalMs, pauseInBackground, cacheKey, staleTimeMs, dependencyKey, resourceKey]);
 
-  return state;
+  return { ...state, retry };
 }

@@ -37,12 +37,6 @@ export default function WalletPickerPanel({
     onSubmit(trimmedValue);
   };
 
-  const handleRemove = (event, address) => {
-    event.preventDefault();
-    event.stopPropagation();
-    removeWallet(address);
-  };
-
   return (
     <section className="rounded-sm border border-border bg-card px-4 py-4">
       <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
@@ -59,29 +53,31 @@ export default function WalletPickerPanel({
                   wallet.address.toLowerCase() === normalizedActiveAddress;
 
                 return (
-                  <Link
+                  <div
                     key={wallet.address}
-                    to={`/wallets/${wallet.address}`}
                     className={cx(
-                      "qf-wallet-chip group inline-flex min-h-10 items-center gap-1.5 rounded-sm border px-3 text-sm transition",
-                      isActive
-                        ? "is-active border-border bg-[#202024]"
-                        : "border-border hover:bg-[#202024]",
+                      "inline-flex min-h-10 items-center rounded-sm border border-border text-sm transition hover:bg-muted",
+                      isActive && "bg-muted",
                     )}
-                    title={wallet.address}
                   >
-                    <span>{getWalletLabel(wallet)}</span>
+                    <Link
+                      to={`/wallets/${wallet.address}`}
+                      className={cx("qf-wallet-chip px-3 py-2", isActive && "is-active")}
+                      title={wallet.address}
+                    >
+                      {getWalletLabel(wallet)}
+                    </Link>
                     {!wallet.isDefault ? (
                       <button
                         type="button"
-                        onClick={(event) => handleRemove(event, wallet.address)}
+                        onClick={() => removeWallet(wallet.address)}
                         aria-label={`Remove ${getWalletLabel(wallet)}`}
-                        className="inline-flex size-4 items-center justify-center rounded-sm text-muted-foreground transition hover:text-foreground"
+                        className="inline-flex size-8 items-center justify-center rounded-sm text-muted-foreground transition hover:text-foreground"
                       >
                         <X className="size-3" />
                       </button>
-                  ) : null}
-                  </Link>
+                    ) : null}
+                  </div>
                 );
               })}
 
@@ -90,7 +86,7 @@ export default function WalletPickerPanel({
                 onClick={() => setModalOpen(true)}
                 aria-label="Add wallet"
                 title="Add wallet"
-                className="inline-flex size-10 items-center justify-center rounded-sm border border-dashed border-border text-muted-foreground transition hover:border-border hover:bg-[#202024] hover:text-foreground"
+                className="inline-flex size-10 items-center justify-center rounded-sm border border-dashed border-border text-muted-foreground transition hover:bg-muted hover:text-foreground"
               >
                 <Plus className="size-4" />
               </button>

@@ -13,9 +13,11 @@ Copy the example file if you don't already have a `.dev.vars` file.
 cp .dev.vars.example .dev.vars
 ```
 
-Set `EODHD_API_TOKEN` in `.dev.vars`, then run `npm run dev` and open
-[Research](http://127.0.0.1:4173/research). Vite reads the token at startup.
-Keep it out of Git.
+Set `EODHD_API_TOKEN` and explicitly enable `RESEARCH_ALLOW_LOCAL_DEV=true`
+in `.dev.vars`, then run `npm run dev` and open
+[Research](http://127.0.0.1:4173/research). Vite reads both settings at startup.
+It accepts a local identity only for direct loopback requests to `localhost`
+or `127.0.0.1`. Keep the token out of Git.
 
 To test the Pages Function with local D1, run
 
@@ -24,8 +26,8 @@ npx wrangler d1 migrations apply RESEARCH_CONTROL_DB --local
 npm run pages:dev
 ```
 
-The example sets `RESEARCH_ALLOW_LOCAL_DEV=true` for this preview. It skips
-Cloudflare Access on `localhost` and `127.0.0.1` only. Leave it unset in production.
+The Pages preview uses the same local opt-in on `localhost` and `127.0.0.1`.
+Leave it unset in production.
 
 ## Configure Cloudflare Pages
 

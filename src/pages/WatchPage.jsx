@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Plus, Trash2, X } from "lucide-react";
-import { fetchWatchMarkets, fetchWatchSparklines } from "../api/hyperliquid";
+import { WATCH_MARKET_REFRESH_MS, fetchWatchMarkets, fetchWatchSparklines } from "../api/hyperliquid";
 import WatchSparkline from "../components/WatchSparkline";
 import { usePollingResource } from "../hooks/usePollingResource";
 import { getBrowserStorage } from "../lib/safeStorage";
@@ -22,7 +22,6 @@ import {
   writeStoredWatchlistModel,
 } from "../lib/watchlists";
 
-const MARKET_REFRESH_MS = 15_000;
 const SPARKLINE_REFRESH_MS = 120_000;
 const MAX_COINS_PER_LIST = 40;
 
@@ -97,17 +96,14 @@ export default function WatchPage() {
     writeStoredWatchlistModel(model, getBrowserStorage("localStorage"));
   }, [model]);
 
-  const marketsResource = usePollingResource(
-    () => fetchWatchMarkets(),
-    [],
-    {
-      intervalMs: MARKET_REFRESH_MS,
-      cacheKey: "watch-markets",
-      staleTimeMs: MARKET_REFRESH_MS,
-    },
-  );
+  // Always start a fresh poll, even if another page populated the DEX cache.
+  const marketsResource = usePollingResource(() => fetchWatchMarkets({ forceRefresh: true }), [], {
+    intervalMs: WATCH_MARKET_REFRESH_MS,
+  });
 
   const markets = marketsResource.data?.markets ?? [];
+  const tradfiUnavailable = marketsResource.data?.tradfiUnavailable;
+  const asOf = marketsResource.data?.asOf;
   const marketBySymbol = useMemo(() => {
     const lookup = new Map();
     markets.forEach((market) => {
@@ -183,7 +179,7 @@ export default function WatchPage() {
     }
 
     if (marketsResource.hasLoaded && !marketBySymbol.has(symbol)) {
-      setCoinError(`Unknown symbol: ${symbol}`);
+      setCoinError(tradfiUnavailable ? "TradFi prices are unavailable. Try again shortly." : `Unknown symbol: ${symbol}`);
       return;
     }
 
@@ -219,7 +215,10 @@ export default function WatchPage() {
   if (marketsResource.error && !marketsResource.data) {
     return (
       <div className="rounded-sm border border-border bg-card p-6 text-sm text-muted-foreground">
-        Failed to load markets: {marketsResource.error.message}
+        Failed to load markets. {marketsResource.error.message}{" "}
+        <button type="button" className="underline" onClick={marketsResource.retry}>
+          Retry
+        </button>
       </div>
     );
   }
@@ -316,6 +315,14 @@ export default function WatchPage() {
         {coinError ? <span className="text-xs text-destructive">{coinError}</span> : null}
       </form>
 
+      {marketsResource.error || tradfiUnavailable ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          {marketsResource.error
+            ? "Price refresh failed. Showing the last available prices."
+            : "TradFi prices are temporarily unavailable."}
+        </p>
+      ) : null}
+
       <div className="overflow-x-auto rounded-sm border border-border bg-card">
         <table className="w-full text-sm">
           <thead>
@@ -363,7 +370,9 @@ export default function WatchPage() {
                     ) : null}
                   </div>
                   {!row.found && marketsResource.hasLoaded ? (
-                    <span className="text-xs text-muted-foreground">Not found</span>
+                    <span className="text-xs text-muted-foreground">
+                      {tradfiUnavailable ? "Unavailable" : "Not found"}
+                    </span>
                   ) : null}
                 </td>
                 <td className="px-4 py-3 text-right tabular-nums">
@@ -419,8 +428,9 @@ export default function WatchPage() {
       </div>
 
       <p className="text-xs text-muted-foreground">
-        Prices refresh every 15 seconds from Hyperliquid&apos;s perp and equity
-        (xyz) markets; sparklines show the last 24 hours of hourly closes and
+        {Number.isFinite(asOf) ? `Updated ${new Date(asOf).toLocaleTimeString()}. ` : null}
+        Prices refresh every {WATCH_MARKET_REFRESH_MS / 1000} seconds from Hyperliquid&apos;s perp and equity
+        (xyz) markets. Sparklines show the last 24 hours of hourly closes and
         refresh every 2 minutes. Watchlists are stored in this browser.
       </p>
     </div>

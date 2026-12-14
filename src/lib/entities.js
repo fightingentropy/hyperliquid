@@ -77,6 +77,7 @@ export function summarizeWalletBalance({
   spotState,
   stakingSummary,
   spotMetaAndAssetCtxs,
+  prices,
   hypeMid,
 }) {
   const positions = buildPositionSnapshot(clearinghouseEntries ?? []);
@@ -84,9 +85,21 @@ export function summarizeWalletBalance({
     spotState,
     subAccounts: null,
     spotMetaAndAssetCtxs,
+    prices,
     stakingSummary: null,
     hypeMid,
   });
+  return withWalletStaking({
+    perpsUsd: positions.accountValueUsd,
+    spotUsd: holdings.totalValueUsd,
+    openPositions: positions.positions.length,
+    notionalUsd: positions.totalNotionalUsd,
+    unrealizedPnlUsd: positions.totalUnrealizedPnlUsd,
+  }, stakingSummary, hypeMid);
+}
+
+// The slower staking pass can update one wallet without repricing its holdings.
+export function withWalletStaking(balance, stakingSummary, hypeMid) {
   const price = Number.isFinite(hypeMid) && hypeMid > 0 ? hypeMid : 0;
   const stakedHype = stakingSummary
     ? toNumber(stakingSummary.delegated) +
@@ -96,14 +109,10 @@ export function summarizeWalletBalance({
   const stakedUsd = stakedHype === null ? null : stakedHype * price;
 
   return {
-    perpsUsd: positions.accountValueUsd,
-    spotUsd: holdings.totalValueUsd,
+    ...balance,
     stakedHype,
     stakedUsd,
-    totalUsd: positions.accountValueUsd + holdings.totalValueUsd + (stakedUsd ?? 0),
-    openPositions: positions.positions.length,
-    notionalUsd: positions.totalNotionalUsd,
-    unrealizedPnlUsd: positions.totalUnrealizedPnlUsd,
+    totalUsd: balance.perpsUsd + balance.spotUsd + (stakedUsd ?? 0),
   };
 }
 

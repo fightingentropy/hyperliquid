@@ -191,6 +191,7 @@ function sweepOptions(db, hyperliquid, overrides = {}) {
     tracked: TRACKED,
     batchSize: 5,
     fetchImpl: hyperliquid.fetchImpl,
+    intervalMs: 0,
     now: () => NOW,
     ...overrides,
   };
@@ -367,7 +368,7 @@ describe("runSweep", () => {
 
     const result = await runSweep(sweepOptions(db, hyperliquid, { concurrency: 1 }));
 
-    expect(result).toMatchObject({ attempted: 1, ok: 1, rateLimited: true, cursorAfter: 1, wrapped: false });
+    expect(result).toMatchObject({ attempted: 2, advanced: 1, ok: 1, rateLimited: true, cursorAfter: 1, wrapped: false });
     expect(result.error).toContain("429");
     expect(hyperliquid.userCalls("0xbb")).toHaveLength(1);
     expect(hyperliquid.userCalls("0xcc")).toHaveLength(0);

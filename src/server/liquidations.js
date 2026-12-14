@@ -1,8 +1,8 @@
 import { isTrackedLiquidationSymbol } from "../lib/liquidationSymbols.js";
 
 // Read side of the liquidation map: serves what workers/liq-sweeper wrote to D1.
-// Allow two nominal five-minute passes even if a wallet read fails. This check
-// is independent of the sweeper's periodic database cleanup.
+// Allow a normal six-minute pass plus headroom for slower or missed batches.
+// This check is independent of the sweeper's periodic database cleanup.
 const POSITION_WINDOW_MINUTES = 10;
 
 const JSON_HEADERS = {

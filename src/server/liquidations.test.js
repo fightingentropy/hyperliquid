@@ -66,6 +66,7 @@ describe("handleLiquidationRequest", () => {
       wallets: ["0xaa", "0xbb", "0xcc"],
       tracked: ["BTC"],
       batchSize: 3,
+      intervalMs: 0,
       now: () => time,
       fetchImpl: async (_url, init) => {
         const body = JSON.parse(init.body);
@@ -106,6 +107,7 @@ describe("handleLiquidationRequest", () => {
       wallets: ["0xaa", "0xbb", "0xcc"],
       tracked: ["BTC"],
       batchSize: 3,
+      intervalMs: 0,
       sampledAt: NOW - 1000,
       now: () => NOW,
       fetchImpl: async (_url, init) => {

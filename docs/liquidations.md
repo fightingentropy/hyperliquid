@@ -15,8 +15,8 @@ The criteria apply when the list is built. A wallet can fall below the
 threshold before the next refresh.
 
 The [scheduled Worker](../workers/liq-sweeper/src/index.ts) runs once a minute.
-It reads `allMids` once, then requests `clearinghouseState` for the next 210
-wallets, four at a time. That's about five minutes for a list of 1,040 wallets.
+It reads `allMids` once, then requests `clearinghouseState` for up to 175
+wallets. A pass through 1,040 wallets normally takes about six minutes.
 It stores only [supported coins](../src/lib/liquidationSymbols.js) and skips
 positions for which Hyperliquid gives no liquidation price.
 
@@ -27,12 +27,34 @@ the price timestamp and the oldest displayed position snapshot separately.
 It flags a price delay after three minutes. The horizontal axis spaces levels
 evenly by rank, so the same distance can represent different price changes.
 
-The API excludes position snapshots older than ten minutes, about two normal
-passes through the list. Coverage counts wallets with a successful snapshot
-during that window, including accounts with no open positions. A failed or
-malformed wallet response keeps its previous snapshot until the cutoff.
-The worker also rejects missing or regressing timestamps. An empty list of
+The API excludes position snapshots older than ten minutes. Coverage counts
+wallets with a successful snapshot during that window, including accounts
+with no open positions. If a wallet request fails or returns malformed data,
+the API keeps the previous snapshot until the cutoff.
+The Worker also rejects missing or regressing timestamps. An empty list of
 positions with a valid timestamp clears that wallet's rows.
+
+## Request pacing and recovery
+
+The Worker waits a random two to five seconds before the first request.
+It spaces request starts at least 200 ms apart, including retries, with at
+most four requests in flight. A full batch takes about 35 seconds after the
+first request. Before retries, its 176 requests cost 352 weight units.
+[Hyperliquid](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/rate-limits-and-user-limits)
+allows 1,200 units per minute across all REST traffic from the same IP.
+
+The [sweep](../workers/liq-sweeper/src/sweep.ts) has a 45-second request
+budget and allows up to eight seconds per request. It retries transient
+failures once. A D1 lease (`sweep_lease`) prevents duplicate or
+overlapping runs.
+
+HTTP 429 stops new requests. The Worker honors `Retry-After` in seconds or
+as an HTTP date. Without a usable value, consecutive throttled runs trigger
+cooldowns of 30, 60, 120 and then 240 seconds. D1 stores the earliest retry
+time in `rate_limit_until` (Unix milliseconds) and the count in
+`rate_limit_streak`. The next run after cooldown picks up at the first
+throttled or skipped wallet, with up to 140 wallets and at least 250 ms
+between requests. A successful run restores normal pacing.
 
 ## Preview locally
 
@@ -55,9 +77,8 @@ binds the database as `RESEARCH_CONTROL_DB`. The [Worker config](../workers/liq-
 binds the same database as `DB`. For your own deployment, use your database
 in both files and change the project name in the `pages:deploy` script.
 
-Apply the [migrations](../migrations) to the remote database first. A full
-batch makes 211 requests before retries, so the Worker needs a plan that
-allows that many subrequests.
+Apply the [migrations](../migrations) to the remote database first. Choose a
+Workers plan that allows 176 outbound requests per run plus retries and D1 calls.
 
 ```sh
 npx wrangler d1 migrations apply RESEARCH_CONTROL_DB --remote
@@ -89,10 +110,10 @@ can show the new coverage data.
 
 ## If the numbers stop changing
 
-Check `last_run_at`, `last_full_cycle_at`, `last_run_stats` and `last_error` in
-`liq_meta`. The [sweep](../workers/liq-sweeper/src/sweep.ts) allows eight
-seconds per request and retries transient failures once. HTTP 429 stops
-the batch early. The cursor can advance over failed wallets, so
+Check `last_run_at` and `last_error` in `liq_meta`. The `last_run_stats` JSON
+records `requests` (including retries), `durationMs`, the wallet `limit` and
+`retryAt`. A run skipped during cooldown leaves these values unchanged.
+The cursor can advance over failed wallets, so
 `last_full_cycle_at` marks a pass through the list. Use the API's
 `walletsChecked` and `walletsTracked` values to assess current coverage.
 

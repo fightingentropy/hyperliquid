@@ -18,7 +18,7 @@ export default defineConfig({
         name: "hl-stats-research-control",
         id: "c261604c-2f39-493a-b178-50328f348413",
       }),
-      BATCH_SIZE: bindings.text("210"),
+      BATCH_SIZE: bindings.text("175"),
     },
   },
 });

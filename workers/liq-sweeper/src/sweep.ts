@@ -4,12 +4,15 @@
 // Each run takes the next slice of the tracked wallet list, reads each wallet's perp positions
 // from Hyperliquid's public info API and replaces that wallet's rows in D1.
 
-export const INFO_URL = "https://api.hyperliquid.xyz/info";
+import { BudgetError, createInfoClient, RateLimitedError } from "./info";
+export { INFO_URL } from "./info";
 
+export const DEFAULT_BATCH_SIZE = 175;
 const DEFAULT_CONCURRENCY = 4;
+const REQUEST_INTERVAL_MS = 200;
 const DEFAULT_TIMEOUT_MS = 8_000;
 // Stop starting new wallets after this long so a slow run cannot overlap the next cron tick.
-const DEFAULT_BUDGET_MS = 45_000;
+export const DEFAULT_BUDGET_MS = 45_000;
 // Rows nobody refreshed for this long (wallet dropped from the list, or failing for hours) are
 // deleted when a cycle completes.
 const STALE_ROW_MS = 2 * 60 * 60 * 1000;
@@ -45,13 +48,21 @@ export interface SweepOptions {
   concurrency?: number;
   timeoutMs?: number;
   budgetMs?: number;
+  leaseUntil?: number;
+  intervalMs?: number;
+  startupDelayMs?: number;
 }
 
 export interface SweepResult {
   attempted: number;
+  advanced: number;
+  limit: number;
+  durationMs: number;
   ok: number;
   failed: number;
   rateLimited: boolean;
+  requests: number;
+  retryAt: number | null;
   cursorBefore: number;
   cursorAfter: number;
   wrapped: boolean;
@@ -160,59 +171,6 @@ export function advanceCursor(start: number, advanced: number, length: number) {
   return { cursor: total % length, wrapped: advanced > 0 && total >= length };
 }
 
-class InfoRequestError extends Error {
-  constructor(
-    message: string,
-    readonly retryable: boolean,
-  ) {
-    super(message);
-  }
-}
-
-class RateLimitedError extends Error {}
-
-async function postInfo(
-  fetchImpl: typeof fetch,
-  body: Record<string, unknown>,
-  timeoutMs: number,
-): Promise<unknown> {
-  let lastError: unknown;
-
-  // One retry for network errors, timeouts and 5xx. 429 is never retried: the caller stops.
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    try {
-      const response = await fetchImpl(INFO_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-
-      if (response.status === 429) {
-        void response.body?.cancel().catch(() => {});
-        throw new RateLimitedError("HTTP 429 from Hyperliquid");
-      }
-
-      if (!response.ok) {
-        void response.body?.cancel().catch(() => {});
-        throw new InfoRequestError(`HTTP ${response.status} from Hyperliquid`, response.status >= 500);
-      }
-
-      return await response.json();
-    } catch (error) {
-      if (error instanceof RateLimitedError) {
-        throw error;
-      }
-      if (error instanceof InfoRequestError && !error.retryable) {
-        throw error;
-      }
-      lastError = error;
-    }
-  }
-
-  throw lastError;
-}
-
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -310,10 +268,27 @@ export async function runSweep(options: SweepOptions): Promise<SweepResult> {
     concurrency = DEFAULT_CONCURRENCY,
     timeoutMs = DEFAULT_TIMEOUT_MS,
     budgetMs = DEFAULT_BUDGET_MS,
+    intervalMs = REQUEST_INTERVAL_MS,
+    startupDelayMs = 0,
   } = options;
   const startedAt = now();
   const trackedSet = new Set(tracked);
   const meta = await readMeta(db);
+  const previousLimits = Number(meta.get("rate_limit_streak")) || 0;
+  const resumeAt = Number(meta.get("rate_limit_until")) || 0;
+  // Ease back in after throttling. The next successful run clears the streak.
+  const limit = previousLimits ? Math.min(batchSize, 140) : batchSize;
+  const { start, addresses } = selectBatch(wallets, meta.get("cursor"), limit);
+  const deadline = startedAt + budgetMs;
+  if (resumeAt >= deadline && resumeAt > startedAt) {
+    // Preserve the original error, sample, cursor and coverage until we can try again.
+    return {
+      attempted: 0, advanced: 0, limit, durationMs: now() - startedAt,
+      ok: 0, failed: 0, rateLimited: true, requests: 0, retryAt: resumeAt,
+      cursorBefore: start, cursorAfter: start, wrapped: false, rowsWritten: 0, pricesWritten: 0,
+      error: "Hyperliquid cooldown",
+    };
+  }
   // One timestamp per sample index includes wallets without an open position.
   // Reset this compact vector whenever the ordered wallet sample changes.
   const sampleChanged = sampledAt !== undefined && meta.get("sampled_at") !== String(sampledAt);
@@ -322,7 +297,11 @@ export async function runSweep(options: SweepOptions): Promise<SweepResult> {
     sampleChanged ? undefined : meta.get("wallet_snapshot_times"),
     wallets,
   );
-  const { start, addresses } = selectBatch(wallets, meta.get("cursor"), batchSize);
+  const info = createInfoClient({
+    fetchImpl, now, deadline, timeoutMs, previousLimits,
+    firstStart: Math.max(startedAt + startupDelayMs, resumeAt),
+    intervalMs: previousLimits ? Math.ceil(intervalMs * 1.25) : intervalMs,
+  });
   const problems: string[] = [];
   if (wallets.length === 0) {
     problems.push("wallet list is empty");
@@ -330,33 +309,28 @@ export async function runSweep(options: SweepOptions): Promise<SweepResult> {
 
   let mids: Record<string, unknown> | null = null;
   let rateLimited = false;
+  let outOfTime = false;
 
   try {
-    const payload = await postInfo(fetchImpl, { type: "allMids" }, timeoutMs);
+    const payload = await info.post({ type: "allMids" });
     if (payload && typeof payload === "object") {
       mids = payload as Record<string, unknown>;
     }
   } catch (error) {
     rateLimited = error instanceof RateLimitedError;
-    problems.push(`allMids: ${errorMessage(error)}`);
+    outOfTime = error instanceof BudgetError;
+    if (!outOfTime) problems.push(`allMids: ${errorMessage(error)}`);
   }
 
   const priceTime = now();
   const outcomes: WalletOutcome[] = addresses.map(() => ({ status: "skipped" }));
 
-  if (!rateLimited) {
+  if (!rateLimited && !outOfTime) {
     let nextIndex = 0;
     let stopped = false;
-    let outOfTime = false;
 
     const worker = async () => {
       while (!stopped) {
-        if (now() - startedAt > budgetMs) {
-          stopped = true;
-          outOfTime = true;
-          return;
-        }
-
         const index = nextIndex;
         nextIndex += 1;
         if (index >= addresses.length) {
@@ -364,15 +338,14 @@ export async function runSweep(options: SweepOptions): Promise<SweepResult> {
         }
 
         try {
-          const state = await postInfo(
-            fetchImpl,
-            { type: "clearinghouseState", user: addresses[index] },
-            timeoutMs,
-          );
+          const state = await info.post({ type: "clearinghouseState", user: addresses[index] });
           const previousTime = snapshotTimes[(start + index) % wallets.length];
           outcomes[index] = readWalletSnapshot(state, trackedSet, now(), previousTime);
         } catch (error) {
-          if (error instanceof RateLimitedError) {
+          if (error instanceof BudgetError) {
+            outOfTime = true;
+            stopped = true;
+          } else if (error instanceof RateLimitedError) {
             outcomes[index] = { status: "rate_limited" };
             rateLimited = true;
             stopped = true;
@@ -386,10 +359,10 @@ export async function runSweep(options: SweepOptions): Promise<SweepResult> {
     await Promise.all(
       Array.from({ length: Math.min(Math.max(concurrency, 1), addresses.length) }, worker),
     );
+  }
 
-    if (outOfTime) {
-      problems.push(`time budget of ${budgetMs} ms exhausted`);
-    }
+  if (outOfTime) {
+    problems.push(`time budget of ${budgetMs} ms exhausted`);
   }
 
   // The cursor only moves over the leading run of wallets that were really handled (ok or
@@ -476,16 +449,20 @@ export async function runSweep(options: SweepOptions): Promise<SweepResult> {
   const upsertMeta = db.prepare(
     "INSERT INTO liq_meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
   );
+  const retryAt = info.retryAt || null;
+  const stats = {
+    attempted: info.walletsAttempted, advanced, ok: okCount, failed: failedMessages.length, rateLimited,
+    requests: info.requests, retryAt, durationMs: runAt - startedAt, limit,
+  };
   const metaValues: [string, string][] = [
     ["cursor", String(cursorAfter)],
     ["last_run_at", String(runAt)],
     ["wallets_total", String(wallets.length)],
     ["wallet_snapshot_times", JSON.stringify(snapshotTimes)],
     ["last_error", error ?? ""],
-    [
-      "last_run_stats",
-      JSON.stringify({ attempted: advanced, ok: okCount, failed: failedMessages.length, rateLimited }),
-    ],
+    ["last_run_stats", JSON.stringify(stats)],
+    ["rate_limit_until", String(retryAt ?? 0)],
+    ["rate_limit_streak", String(rateLimited ? previousLimits + 1 : error ? previousLimits : 0)],
   ];
   if (sampledAt !== undefined) {
     metaValues.push(["sampled_at", String(sampledAt)]);
@@ -497,14 +474,15 @@ export async function runSweep(options: SweepOptions): Promise<SweepResult> {
     statements.push(upsertMeta.bind(key, value));
   }
 
+  // Discard a stalled invocation before it can overwrite a newer sweep.
+  if (options.leaseUntil !== undefined && now() >= options.leaseUntil) {
+    throw new Error("Liquidation sweep lease expired before saving");
+  }
   // One batch is one transaction: readers see the old rows or the new ones, never a mix.
   await db.batch(statements);
 
   return {
-    attempted: advanced,
-    ok: okCount,
-    failed: failedMessages.length,
-    rateLimited,
+    ...stats,
     cursorBefore: start,
     cursorAfter,
     wrapped,

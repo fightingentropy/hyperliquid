@@ -33,7 +33,7 @@ import {
 } from "../components/WalletPanels";
 import { usePollingResource } from "../hooks/usePollingResource";
 import { cx } from "../lib/cx";
-import { lazyPart } from "../lib/lazyPage";
+import { eagerPart } from "../lib/lazyPage";
 import {
   PERFORMANCE_METRIC_OPTIONS,
   PERFORMANCE_RANGE_OPTIONS,
@@ -56,8 +56,8 @@ import {
 } from "../lib/wallet";
 import { formatCurrency, shortAddress } from "../lib/formatters";
 
-const WalletPerformanceChart = lazyPart(() => import("../components/WalletPerformanceChart"));
-const WalletCompositionCard = lazyPart(() => import("../components/WalletCompositionCard"));
+const WalletPerformanceChart = eagerPart(() => import("../components/WalletPerformanceChart"));
+const WalletCompositionCard = eagerPart(() => import("../components/WalletCompositionCard"));
 
 function panelStatus(resource, label) {
   const detail = resource.error instanceof Error ? ` ${resource.error.message}` : "";

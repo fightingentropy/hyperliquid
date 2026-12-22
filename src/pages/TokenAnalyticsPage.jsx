@@ -11,7 +11,7 @@ import PromptSuspense from "../components/PromptSuspense";
 import { usePollingResource } from "../hooks/usePollingResource";
 import { cx } from "../lib/cx";
 import { formatCount } from "../lib/formatters";
-import { lazyPart } from "../lib/lazyPage";
+import { eagerPart } from "../lib/lazyPage";
 import {
   DEFAULT_TOKEN_SYMBOL,
   buildDistributionBuckets,
@@ -23,7 +23,7 @@ import {
   parseHolderBalances,
 } from "../lib/tokenAnalytics";
 
-const TokenDistributionChart = lazyPart(() => import("../components/TokenDistributionChart"));
+const TokenDistributionChart = eagerPart(() => import("../components/TokenDistributionChart"));
 
 const CHART_HEIGHT = 360;
 

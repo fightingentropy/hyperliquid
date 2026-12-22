@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { loadWithReloadOnce } from "./lazyPage";
+import { eagerPart, loadWithReloadOnce } from "./lazyPage";
 
 function memoryStorage() {
   const values = new Map();
@@ -64,5 +64,22 @@ describe("loadWithReloadOnce", () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("eagerPart", () => {
+  it("starts the download before anything renders", () => {
+    const load = vi.fn(() => Promise.resolve({ default: () => null }));
+    eagerPart(load);
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a failed early download for the render to report", async () => {
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    eagerPart(() => Promise.reject(new Error("offline")));
+    await new Promise((resolve) => { setTimeout(resolve); });
+    process.off("unhandledRejection", unhandled);
+    expect(unhandled).not.toHaveBeenCalled();
   });
 });

@@ -10,7 +10,7 @@ import PromptSuspense from "../components/PromptSuspense";
 import { usePollingResource } from "../hooks/usePollingResource";
 import { cx } from "../lib/cx";
 import { formatCompactCurrency2, formatCompactSignedCurrency2 } from "../lib/formatters";
-import { lazyPart } from "../lib/lazyPage";
+import { eagerPart } from "../lib/lazyPage";
 import {
   ASSET_OPTIONS,
   CHART_WINDOWS,
@@ -26,7 +26,7 @@ import {
   parseMarketFlowState,
 } from "../lib/marketFlow";
 
-const MarketFlowChart = lazyPart(() => import("../components/MarketFlowChart"));
+const MarketFlowChart = eagerPart(() => import("../components/MarketFlowChart"));
 
 function routeErrorMessage(error, fallback) {
   return error instanceof Error ? error.message : fallback;

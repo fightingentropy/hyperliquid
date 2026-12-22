@@ -7,7 +7,7 @@ import MetricCard from "../components/MetricCard";
 import PromptSuspense from "../components/PromptSuspense";
 import RelativeStrengthConfigModal from "../components/RelativeStrengthConfigModal";
 import { usePollingResource } from "../hooks/usePollingResource";
-import { lazyPart } from "../lib/lazyPage";
+import { eagerPart } from "../lib/lazyPage";
 import { readStorageItem, writeStorageItem } from "../lib/safeStorage";
 import { formatPercent, formatSignedPercent } from "../lib/formatters";
 import {
@@ -24,7 +24,7 @@ import {
   resolveRelativeStrengthFocus,
 } from "../lib/relativeStrength";
 
-const RelativeStrengthChart = lazyPart(() => import("../components/RelativeStrengthChart"));
+const RelativeStrengthChart = eagerPart(() => import("../components/RelativeStrengthChart"));
 const RELATIVE_STRENGTH_MODEL_STORAGE_KEY = "hl-stats.relativeStrengthModel.v1";
 
 function uniqueSymbols(symbols) {

@@ -57,6 +57,14 @@ export function lazyPart(load) {
   });
 }
 
+// lazyPart for something a page always shows, such as its chart. The download
+// starts with the page's own code instead of after the page's data has arrived.
+export function eagerPart(load) {
+  // A failure is reported when the part renders and asks again.
+  load().catch(() => {});
+  return lazyPart(load);
+}
+
 export function lazyPage(load) {
   return lazyPart(() =>
     loadWithReloadOnce(load, {

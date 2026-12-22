@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { useNow } from "../hooks/useNow";
 import { cx } from "../lib/cx";
 import { formatCompactCurrency2, formatCompactSignedCurrency2 } from "../lib/formatters";
 import {
@@ -75,14 +76,9 @@ function PressureTile({ label, flow, hasData }) {
 
 export default function TwapPressureCard({ activeTwaps, loading, error }) {
   // Re-tick once a second so the projection counts down as the TWAPs execute,
-  // matching the live feel of the source dashboard.
-  const [now, setNow] = useState(() => Date.now());
+  // matching the live feel of the source dashboard. A hidden tab stops ticking.
+  const now = useNow(1000);
   const [scope, setScope] = useState(readStoredScope);
-
-  useEffect(() => {
-    const intervalId = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(intervalId);
-  }, []);
 
   const hasData = Array.isArray(activeTwaps) && !error;
   const orders = useMemo(() => filterHypeTwaps(activeTwaps, scope), [activeTwaps, scope]);

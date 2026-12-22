@@ -1,3 +1,5 @@
+import { formatNumber } from "./intl";
+
 const wholeNumber = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 0,
 });
@@ -30,10 +32,10 @@ export function formatCurrency(value, maximumFractionDigits = 0) {
     return "—";
   }
 
-  return `$${new Intl.NumberFormat("en-US", {
+  return `$${formatNumber(value, "en-US", {
     maximumFractionDigits,
     minimumFractionDigits: maximumFractionDigits > 0 ? 2 : 0,
-  }).format(value)}`;
+  })}`;
 }
 
 export function formatSignedCurrency(value, maximumFractionDigits = 0) {
@@ -101,10 +103,10 @@ export function formatPrice(value) {
   }
 
   const maximumFractionDigits = value >= 100 ? 2 : 4;
-  return `$${new Intl.NumberFormat("en-US", {
+  return `$${formatNumber(value, "en-US", {
     maximumFractionDigits,
     minimumFractionDigits: 2,
-  }).format(value)}`;
+  })}`;
 }
 
 export function formatPercent(value, maximumFractionDigits = 2) {
@@ -112,9 +114,7 @@ export function formatPercent(value, maximumFractionDigits = 2) {
     return "—";
   }
 
-  return `${new Intl.NumberFormat("en-US", {
-    maximumFractionDigits,
-  }).format(value)}%`;
+  return `${formatNumber(value, "en-US", { maximumFractionDigits })}%`;
 }
 
 export function formatSignedPercent(value, maximumFractionDigits = 2) {

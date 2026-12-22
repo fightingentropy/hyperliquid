@@ -11,6 +11,7 @@ import {
   YAxis,
 } from "recharts";
 import { formatCompactCurrency, formatCompactSignedCurrency, formatCurrency, formatSignedCurrency } from "../lib/formatters";
+import { formatDate } from "../lib/intl";
 
 // Diverging pair for polarity (buy/long vs sell/short). Blue/red rather than the
 // app's green/red text tokens: green/red fails deuteranopia separation (ΔE 4.6),
@@ -219,7 +220,7 @@ function formatBucket(start, bucketMs) {
   if (bucketMs < 6 * 60 * 60 * 1000) {
     return `${hours}:00`;
   }
-  return `${date.toLocaleDateString("en-US", { weekday: "short" })} ${hours}:00`;
+  return `${formatDate(start, "en-US", { weekday: "short" })} ${hours}:00`;
 }
 
 function TimelineTooltip({ active, payload, bucketMs, symbol }) {

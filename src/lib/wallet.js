@@ -1,3 +1,5 @@
+import { formatDate } from "./intl";
+
 const STABLE_TOKENS = new Set(["USDC", "USDH", "USDT", "USDT0", "USDE"]);
 const SPOT_QUOTE_TOKENS = ["USDC", "USDH", "USDT"];
 
@@ -1024,7 +1026,7 @@ export function formatPerformanceAxisLabel(timestamp, range) {
   const date = new Date(timestamp);
 
   if (range === "24h") {
-    return date.toLocaleTimeString([], {
+    return formatDate(timestamp, undefined, {
       hour: "numeric",
       minute: "2-digit",
     });
@@ -1035,13 +1037,13 @@ export function formatPerformanceAxisLabel(timestamp, range) {
   }
 
   if (range === "30d") {
-    return date.toLocaleDateString([], {
+    return formatDate(timestamp, undefined, {
       month: "short",
       day: "numeric",
     });
   }
 
-  return date.toLocaleDateString([], {
+  return formatDate(timestamp, undefined, {
     month: "short",
     year: "2-digit",
   });
@@ -1052,7 +1054,7 @@ function pad2(value) {
 }
 
 export function formatPerformanceTooltip(timestamp) {
-  return new Date(timestamp).toLocaleString([], {
+  return formatDate(timestamp, undefined, {
     year: "numeric",
     month: "short",
     day: "numeric",
@@ -1062,7 +1064,7 @@ export function formatPerformanceTooltip(timestamp) {
 }
 
 export function formatDateTime(timestamp) {
-  return new Date(timestamp).toLocaleString([], {
+  return formatDate(timestamp, undefined, {
     year: "numeric",
     month: "short",
     day: "numeric",
@@ -1072,14 +1074,14 @@ export function formatDateTime(timestamp) {
 }
 
 export function formatDateDay(timestamp) {
-  return new Date(timestamp).toLocaleDateString([], {
+  return formatDate(timestamp, undefined, {
     month: "short",
     day: "numeric",
   });
 }
 
 export function formatTime(timestamp) {
-  return new Date(timestamp).toLocaleTimeString([], {
+  return formatDate(timestamp, undefined, {
     hour: "numeric",
     minute: "2-digit",
   });

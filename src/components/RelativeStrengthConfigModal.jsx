@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { X } from "lucide-react";
 import ButtonGroup from "./ButtonGroup";
 import { cx } from "../lib/cx";
+import { formatNumber } from "../lib/intl";
 import {
   DEFAULT_RELATIVE_STRENGTH_FOCUS,
   RELATIVE_STRENGTH_MARKET_OPTIONS,
@@ -17,10 +18,10 @@ function formatVolume(value) {
     return "0";
   }
 
-  return Intl.NumberFormat(undefined, {
+  return formatNumber(value, undefined, {
     maximumFractionDigits: 1,
     notation: "compact",
-  }).format(value);
+  });
 }
 
 function filterMarketsByScope(markets, marketScope) {

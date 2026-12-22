@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { cx } from "../lib/cx";
 import { formatCompactCurrency, formatCompactSignedCurrency, formatPrice } from "../lib/formatters";
+import { formatDate } from "../lib/intl";
 import { SELL_COLOR } from "./TrackedWalletCharts";
 
 // Pieces shared by the Tracked Wallets views (your wallets and market-flow leaders).
@@ -17,11 +18,11 @@ export function formatAgo(timestamp, now) {
   if (hours < 48) return `${hours}h ago`;
   const days = Math.round(hours / 24);
   if (days < 60) return `${days}d ago`;
-  return new Date(timestamp).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  return formatDate(timestamp, "en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
 export function formatTradeTime(timestamp) {
-  return new Date(timestamp).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+  return formatDate(timestamp, "en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
 }
 
 export function formatDuration(ms) {

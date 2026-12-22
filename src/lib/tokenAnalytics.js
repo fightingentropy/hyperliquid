@@ -1,6 +1,7 @@
 // Transforms for the Token Analytics page (genesis allocations + current holder
 // concentration). The bucketing mirrors qwantify.io/token-analytics so the
 // histograms and stat cards line up with the source.
+import { formatNumber } from "./intl";
 
 export const DEFAULT_TOKEN_SYMBOL = "KNTQ";
 
@@ -13,16 +14,16 @@ const LOG_SPREAD_THRESHOLD = 50;
 const LOG_STEPS = [1, 2, 5];
 const MAX_LOG_DECADES = 20;
 
-function formatNumber(value, options) {
+function formatAmount(value, options) {
   if (!Number.isFinite(value)) {
     return "—";
   }
 
-  return new Intl.NumberFormat("en-US", { maximumFractionDigits: 4, ...options }).format(value);
+  return formatNumber(value, "en-US", { maximumFractionDigits: 4, ...options });
 }
 
 export function formatCompactAmount(value) {
-  return formatNumber(value, { notation: "compact", maximumFractionDigits: 1 });
+  return formatAmount(value, { notation: "compact", maximumFractionDigits: 1 });
 }
 
 // Token amounts: full digits below 1M, compact above, more decimals for dust.
@@ -31,7 +32,7 @@ export function formatTokenAmount(value, symbol) {
     return "—";
   }
 
-  const amount = formatNumber(value, {
+  const amount = formatAmount(value, {
     notation: value >= 1e6 ? "compact" : "standard",
     maximumFractionDigits: value >= 1 ? 2 : 6,
   });

@@ -1,14 +1,12 @@
 import { cx } from "../lib/cx";
 import { formatCurrency, formatSignedPercent } from "../lib/formatters";
+import { formatDate } from "../lib/intl";
 
 const CHART_VIEW_WIDTH = 320;
 const CHART_VIEW_HEIGHT = 60;
 
 function formatHourLabel(startSec) {
-  return new Date(startSec * 1000).toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatDate(startSec * 1000, undefined, { hour: "2-digit", minute: "2-digit" });
 }
 
 function FeeBars({ hourly }) {

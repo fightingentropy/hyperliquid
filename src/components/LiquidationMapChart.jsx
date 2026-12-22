@@ -10,6 +10,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { formatNumber } from "../lib/intl";
 
 const LONG_COLOR = "#ff4055";
 const SHORT_COLOR = "#2bb8a8";
@@ -20,10 +21,10 @@ function formatCompactNumber(value) {
     return "0";
   }
 
-  return Intl.NumberFormat(undefined, {
+  return formatNumber(value, undefined, {
     maximumFractionDigits: Math.abs(value) >= 100 ? 0 : 2,
     notation: Math.abs(value) >= 10_000 ? "compact" : "standard",
-  }).format(value);
+  });
 }
 
 function formatPrice(value) {
@@ -31,9 +32,9 @@ function formatPrice(value) {
     return "$0";
   }
 
-  return `$${Intl.NumberFormat(undefined, {
+  return `$${formatNumber(value, undefined, {
     maximumFractionDigits: value >= 1_000 ? 0 : 4,
-  }).format(value)}`;
+  })}`;
 }
 
 function formatTokenAmount(value, symbol) {
@@ -41,9 +42,9 @@ function formatTokenAmount(value, symbol) {
     return `0 ${symbol}`;
   }
 
-  return `${Intl.NumberFormat(undefined, {
+  return `${formatNumber(value, undefined, {
     maximumFractionDigits: Math.abs(value) >= 100 ? 0 : 3,
-  }).format(value)} ${symbol}`;
+  })} ${symbol}`;
 }
 
 function buildPriceTicks(points) {

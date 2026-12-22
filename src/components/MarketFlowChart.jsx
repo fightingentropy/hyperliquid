@@ -13,6 +13,7 @@ import {
 } from "recharts";
 import { cx } from "../lib/cx";
 import { formatCurrency, formatSignedCurrency } from "../lib/formatters";
+import { formatNumber } from "../lib/intl";
 
 function getTickInterval(chartWindow, pointCount) {
   const targetTicks = chartWindow === "24h" ? 12 : chartWindow === "7d" ? 14 : 10;
@@ -24,7 +25,7 @@ function formatMillions(value) {
     return "$0M";
   }
 
-  const millions = Intl.NumberFormat("en-US", { maximumFractionDigits: 1 }).format(Math.abs(value) / 1_000_000);
+  const millions = formatNumber(Math.abs(value) / 1_000_000, "en-US", { maximumFractionDigits: 1 });
   return `${value < 0 ? "-" : ""}$${millions}M`;
 }
 
@@ -35,7 +36,7 @@ function formatPriceTick(value) {
 
   const maximumFractionDigits = Math.abs(value) >= 1 ? 2 : 4;
 
-  return `$${Intl.NumberFormat(undefined, { maximumFractionDigits }).format(value)}`;
+  return `$${formatNumber(value, undefined, { maximumFractionDigits })}`;
 }
 
 function TooltipBody({ active, payload, mode, assetLabel, bucketMs, showPrice }) {

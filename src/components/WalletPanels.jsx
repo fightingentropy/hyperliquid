@@ -23,6 +23,7 @@ import {
   formatSignedCurrency,
   shortAddress,
 } from "../lib/formatters";
+import { formatNumber } from "../lib/intl";
 
 function toneClass(value) {
   if (!Number.isFinite(value) || value === 0) {
@@ -37,9 +38,9 @@ function formatQuantity(value, maximumFractionDigits = 4) {
     return "—";
   }
 
-  return new Intl.NumberFormat("en-US", {
+  return formatNumber(value, "en-US", {
     maximumFractionDigits,
-  }).format(value);
+  });
 }
 
 function formatPositionQuantity(value, maximumFractionDigits = 4) {
@@ -68,10 +69,10 @@ function formatCompactCurrencyLower(value, maximumFractionDigits = 2) {
     return formatCurrency(absValue, maximumFractionDigits);
   }
 
-  return `$${new Intl.NumberFormat("en-US", {
+  return `$${formatNumber(absValue / unit.threshold, "en-US", {
     maximumFractionDigits,
     minimumFractionDigits: maximumFractionDigits,
-  }).format(absValue / unit.threshold)}${unit.suffix}`;
+  })}${unit.suffix}`;
 }
 
 function formatCompactSignedCurrencyLower(value, maximumFractionDigits = 2) {
@@ -91,9 +92,9 @@ function formatPositionPrice(value) {
     return "—";
   }
 
-  return `$${new Intl.NumberFormat("en-US", {
+  return `$${formatNumber(value, "en-US", {
     maximumFractionDigits: 4,
-  }).format(value)}`;
+  })}`;
 }
 
 function formatPositionFunding(value) {
@@ -115,10 +116,10 @@ function formatNetCurrency(value, maximumFractionDigits = 2) {
 
   const sign = value < 0 ? "-" : "";
 
-  return `$${sign}${new Intl.NumberFormat("en-US", {
+  return `$${sign}${formatNumber(Math.abs(value), "en-US", {
     maximumFractionDigits,
     minimumFractionDigits: maximumFractionDigits > 0 ? 2 : 0,
-  }).format(Math.abs(value))}`;
+  })}`;
 }
 
 function formatSignedPercent(value, maximumFractionDigits = 1) {
@@ -130,10 +131,10 @@ function formatSignedPercent(value, maximumFractionDigits = 1) {
     return "0%";
   }
 
-  return `${new Intl.NumberFormat("en-US", {
+  return `${formatNumber(value, "en-US", {
     maximumFractionDigits,
     signDisplay: "always",
-  }).format(value)}%`;
+  })}%`;
 }
 
 function formatMaybePercent(value, maximumFractionDigits = 1) {

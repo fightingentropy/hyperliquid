@@ -7,6 +7,7 @@ import LiquidationMapChart, {
 import MetricCard from "../components/MetricCard";
 import { usePollingResource } from "../hooks/usePollingResource";
 import { cx } from "../lib/cx";
+import { formatNumber } from "../lib/intl";
 
 const POLL_INTERVAL_MS = 60_000;
 const PRICE_DELAY_MS = 3 * POLL_INTERVAL_MS;
@@ -20,9 +21,9 @@ function formatPrice(value) {
     return "—";
   }
 
-  return `$${Intl.NumberFormat(undefined, {
+  return `$${formatNumber(value, undefined, {
     maximumFractionDigits: value >= 1_000 ? 0 : 4,
-  }).format(value)}`;
+  })}`;
 }
 
 function formatToken(value, symbol) {
@@ -30,9 +31,9 @@ function formatToken(value, symbol) {
     return `0 ${symbol}`;
   }
 
-  return `${Intl.NumberFormat(undefined, {
+  return `${formatNumber(value, undefined, {
     maximumFractionDigits: Math.abs(value) >= 100 ? 0 : 3,
-  }).format(value)} ${symbol}`;
+  })} ${symbol}`;
 }
 
 function formatTime(timestamp) {

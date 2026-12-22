@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { cx } from "../lib/cx";
 import { formatCurrency, formatSignedPercent } from "../lib/formatters";
 import { formatDate } from "../lib/intl";
@@ -47,7 +48,8 @@ function FeeBars({ hourly }) {
   );
 }
 
-export default function NetworkFeesCard({ data, loading, error }) {
+// Memoized because the TWAP poll next to it re-renders every few seconds.
+export default memo(function NetworkFeesCard({ data, loading, error }) {
   const daily = data?.daily;
   const changePct = data?.changePct;
   const hourly = data?.hourly ?? [];
@@ -98,4 +100,4 @@ export default function NetworkFeesCard({ data, loading, error }) {
       </p>
     </article>
   );
-}
+});

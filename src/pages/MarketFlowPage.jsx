@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { fetchHourlyCandles } from "../api/hyperliquid";
 import { fetchMarketFlowBatch, fetchMarketFlowSummaries } from "../api/marketFlow";
@@ -243,7 +243,7 @@ export default function MarketFlowPage() {
     label: `Top ${limit}`,
   }));
 
-  const handleLegendClick = (entry) => {
+  const handleLegendClick = useCallback((entry) => {
     if (entry?.dataKey === "cumNetUsd") {
       setSeriesVisibility((current) => ({ ...current, primary: !current.primary }));
     }
@@ -259,7 +259,7 @@ export default function MarketFlowPage() {
     if (entry?.dataKey === "closePrice") {
       setSeriesVisibility((current) => ({ ...current, price: !current.price }));
     }
-  };
+  }, []);
 
   return (
     <div className="space-y-6">

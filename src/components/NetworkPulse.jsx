@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { fetchNetworkFeeStats } from "../api/hypurrscan";
 import { useActiveTwaps } from "../hooks/useActiveTwaps";
 import { usePollingResource } from "../hooks/usePollingResource";
@@ -7,7 +8,8 @@ import TwapPressureCard from "./TwapPressureCard";
 
 // Live HypurrScan dashboard stats: network-wide 24h fees, the projected HYPE
 // TWAP buy/sell pressure (all HYPE markets or spot only), and the network-wide active TWAP table.
-export default function NetworkPulse() {
+// Memoized because it takes nothing from the page, which re-renders often.
+export default memo(function NetworkPulse() {
   const feesResource = usePollingResource(fetchNetworkFeeStats, [], {
     intervalMs: 300_000,
     initialData: null,
@@ -41,4 +43,4 @@ export default function NetworkPulse() {
       </div>
     </section>
   );
-}
+});

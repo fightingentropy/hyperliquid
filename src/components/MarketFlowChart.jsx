@@ -11,6 +11,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { memo } from "react";
 import { cx } from "../lib/cx";
 import { formatCurrency, formatSignedCurrency } from "../lib/formatters";
 import { formatNumber } from "../lib/intl";
@@ -213,7 +214,8 @@ function ChartLegend({ payload, onItemClick }) {
   );
 }
 
-export default function MarketFlowChart({
+// Memoized because drawing it is the costliest part of the market-flow page.
+export default memo(function MarketFlowChart({
   data,
   chartWindow,
   mode,
@@ -401,4 +403,4 @@ export default function MarketFlowChart({
       </ResponsiveContainer>
     </div>
   );
-}
+});

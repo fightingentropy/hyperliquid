@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { Link } from "react-router-dom";
 import { cx } from "../lib/cx";
 import {
@@ -18,7 +19,8 @@ function resolveLabel(labels, wallet) {
   return labels?.[wallet.trim().toLowerCase()];
 }
 
-export default function ParticipantListCard({
+// Memoized because the page around it re-renders on every selection and poll.
+export default memo(function ParticipantListCard({
   title,
   rows,
   labels,
@@ -124,4 +126,4 @@ export default function ParticipantListCard({
       </div>
     </section>
   );
-}
+});

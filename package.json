@@ -8,6 +8,7 @@
     "build": "vite build",
     "test": "vitest run",
     "lint": "eslint .",
+    "perf": "node scripts/perf/bench.mjs",
     "typecheck": "tsc -p tsconfig.functions.json",
     "security:audit": "npm audit --omit=dev --audit-level=high",
     "research:validate": "node scripts/evaluate-equity-research.mjs",

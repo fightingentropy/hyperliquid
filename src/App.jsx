@@ -1,21 +1,30 @@
 import { Suspense } from "react";
-import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { Navigate, Route, Routes, matchPath, useLocation } from "react-router-dom";
 import AppShell from "./components/AppShell";
 import { lazyPage } from "./lib/lazyPage";
 
-const MarketFlowPage = lazyPage(() => import("./pages/MarketFlowPage"));
-const LiquidationMapPage = lazyPage(() => import("./pages/LiquidationMapPage"));
-const RelativeStrengthPage = lazyPage(() => import("./pages/RelativeStrengthPage"));
-const ResearchPage = lazyPage(() => import("./pages/ResearchPage"));
-const TokenAnalyticsPage = lazyPage(() => import("./pages/TokenAnalyticsPage"));
-const TeamDistributionPage = lazyPage(() => import("./pages/TeamDistributionPage"));
-const WalletLookupPage = lazyPage(() => import("./pages/WalletLookupPage"));
-const WalletPage = lazyPage(() => import("./pages/WalletPage"));
-const WatchPage = lazyPage(() => import("./pages/WatchPage"));
-const EntitiesPage = lazyPage(() => import("./pages/EntitiesPage"));
-const EntityPage = lazyPage(() => import("./pages/EntityPage"));
-const TrackedWalletsPage = lazyPage(() => import("./pages/TrackedWalletsPage"));
-const UnstakingPage = lazyPage(() => import("./pages/UnstakingPage"));
+// The page this visit opens on is requested right here, before React has drawn
+// anything, instead of when its route first renders.
+function page(load, ...paths) {
+  if (typeof window !== "undefined" && paths.some((path) => matchPath(path, window.location.pathname))) {
+    load().catch(() => {}); // lazyPage asks again and handles the failure
+  }
+  return lazyPage(load);
+}
+
+const MarketFlowPage = page(() => import("./pages/MarketFlowPage"), "/", "/market-flow");
+const LiquidationMapPage = page(() => import("./pages/LiquidationMapPage"), "/liquidations");
+const RelativeStrengthPage = page(() => import("./pages/RelativeStrengthPage"), "/relative-strength");
+const ResearchPage = page(() => import("./pages/ResearchPage"), "/research");
+const TokenAnalyticsPage = page(() => import("./pages/TokenAnalyticsPage"), "/token-analytics");
+const TeamDistributionPage = page(() => import("./pages/TeamDistributionPage"), "/team-wallets");
+const WalletLookupPage = page(() => import("./pages/WalletLookupPage"), "/explorer", "/wallets");
+const WalletPage = page(() => import("./pages/WalletPage"), "/wallets/:address");
+const WatchPage = page(() => import("./pages/WatchPage"), "/watch");
+const EntitiesPage = page(() => import("./pages/EntitiesPage"), "/entities");
+const EntityPage = page(() => import("./pages/EntityPage"), "/entities/:entityId");
+const TrackedWalletsPage = page(() => import("./pages/TrackedWalletsPage"), "/tracked");
+const UnstakingPage = page(() => import("./pages/UnstakingPage"), "/unstaking");
 
 // Everything used to live under /app; keep old links and bookmarks working.
 function LegacyAppRedirect() {

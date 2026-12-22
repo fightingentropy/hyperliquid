@@ -46,8 +46,9 @@ export default function LiquidationBars({ points, barSize, shortColor, longColor
 
   return (
     <ZIndexLayer zIndex={DefaultZIndexes.bar}>
+      {/* Like recharts, clips the sides only: the bars end partway through a pixel row, and a clip there would drop that row. */}
       <clipPath id={clipId}>
-        <rect x={plot.x} y={plot.y} width={plot.width} height={plot.height} />
+        <rect x={plot.x} y={plot.y - plot.height / 2} width={plot.width} height={plot.height * 2} />
       </clipPath>
       <g clipPath={`url(#${clipId})`}>
         <g fill={shortColor}>{drawBars(points, "shortBar", bars.short, bars.width, x, y)}</g>

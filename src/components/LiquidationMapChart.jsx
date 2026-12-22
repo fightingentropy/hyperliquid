@@ -1,3 +1,4 @@
+import { memo } from "react";
 import {
   Area,
   Bar,
@@ -227,7 +228,9 @@ function LiquidationTooltip({ active, payload, symbol }) {
   );
 }
 
-export default function LiquidationMapChart({ model, currentPrice, symbol, height = 560 }) {
+// Memoized because it draws thousands of bars, and the page re-renders when a
+// refresh starts as well as when it ends.
+export default memo(function LiquidationMapChart({ model, currentPrice, symbol, height = 560 }) {
   const ticks = buildPriceTicks(model.points);
 
   return (
@@ -345,4 +348,4 @@ export default function LiquidationMapChart({ model, currentPrice, symbol, heigh
       </ResponsiveContainer>
     </div>
   );
-}
+});

@@ -4,8 +4,8 @@ const FORMATTERS = new Map();
 // Far more than the option sets in this app; only a guard against unbounded growth.
 const MAX_FORMATTERS = 100;
 
-function cached(Type, locale, options, zoneOffset) {
-  const key = JSON.stringify([Type.name, locale, options, zoneOffset]);
+function cached(Type, locale, options, zoneOffsets) {
+  const key = JSON.stringify([Type.name, locale, options, zoneOffsets]);
   let formatter = FORMATTERS.get(key);
 
   if (!formatter) {
@@ -25,10 +25,16 @@ export function formatNumber(value, locale, options) {
 }
 
 // Local date and time text. A formatter keeps the time zone it was built in, so
-// the zone offset is part of the key and a zone change shows at once.
+// the zone's offsets are part of the key and a zone change shows at once. Zones
+// can share the offset of one date but not of another, as London and Reykjavik
+// do in winter, so January and July count too.
 export function formatDate(timestamp, locale, options) {
   const date = new Date(timestamp);
-  return Number.isNaN(date.getTime())
-    ? "Invalid Date"
-    : cached(Intl.DateTimeFormat, locale, options, date.getTimezoneOffset()).format(date);
+  if (Number.isNaN(date.getTime())) {
+    return "Invalid Date";
+  }
+
+  const year = date.getFullYear();
+  const zoneOffsets = [date, new Date(year, 0), new Date(year, 6)].map((day) => day.getTimezoneOffset());
+  return cached(Intl.DateTimeFormat, locale, options, zoneOffsets).format(date);
 }

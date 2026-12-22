@@ -42,4 +42,16 @@ describe("cached Intl formatters", () => {
     vi.stubEnv("TZ", "Asia/Tokyo");
     expect(formatDate(noon, "en-GB", TIME)).toBe("21:00");
   });
+
+  it("tells apart time zones that agree on one date but not on another", () => {
+    // Options of its own, so no formatter from another test is reused.
+    const options = { ...TIME, hour12: false };
+    const [winter, summer] = [Date.UTC(2026, 0, 5, 12), Date.UTC(2026, 6, 5, 12)];
+    vi.stubEnv("TZ", "Europe/London");
+    expect(formatDate(winter, "en-GB", options)).toBe("12:00");
+    expect(formatDate(summer, "en-GB", options)).toBe("13:00");
+    vi.stubEnv("TZ", "Atlantic/Reykjavik");
+    expect(formatDate(winter, "en-GB", options)).toBe("12:00");
+    expect(formatDate(summer, "en-GB", options)).toBe("12:00");
+  });
 });

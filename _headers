@@ -1,3 +1,14 @@
 /*
   Permissions-Policy: unload=(self)
 
+# These names contain a hash of the contents, so a copy never goes stale.
+# public/assets/404.html keeps a missing file from being answered with
+# index.html, which would otherwise be cached under the file's name.
+/assets/*.js
+  Cache-Control: public, max-age=31536000, immutable
+
+/assets/*.css
+  Cache-Control: public, max-age=31536000, immutable
+
+/assets/*.woff2
+  Cache-Control: public, max-age=31536000, immutable

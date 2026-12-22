@@ -5,8 +5,8 @@ const RELOAD_KEY = "qf-page-load-reload-at";
 const RELOAD_COOLDOWN_MS = 10_000;
 
 // A tab still running an old build asks for page files that a newer deploy
-// removed. The host answers with index.html, the import fails, and React
-// unmounts the whole app, leaving a blank page. Reloading once picks up the
+// removed. The host answers with a 404, the import fails, and React unmounts
+// the whole app, leaving a blank page. Reloading once picks up the
 // new build; the cooldown stops a reload loop when the failure is real.
 export function loadWithReloadOnce(load, { storage, reload, now = Date.now } = {}) {
   return load().catch((error) => {

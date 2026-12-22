@@ -4,6 +4,7 @@ import {
   Bar,
   CartesianGrid,
   ComposedChart,
+  DefaultLegendContent,
   Legend,
   ReferenceLine,
   ResponsiveContainer,
@@ -12,6 +13,7 @@ import {
   YAxis,
 } from "recharts";
 import { formatNumber } from "../lib/intl";
+import LiquidationBars from "./LiquidationBars";
 
 const LONG_COLOR = "#ff4055";
 const SHORT_COLOR = "#2bb8a8";
@@ -228,6 +230,11 @@ function LiquidationTooltip({ active, payload, symbol }) {
   );
 }
 
+// The hidden bars are on screen through LiquidationBars, so none is greyed out.
+function LegendWithBars(props) {
+  return <DefaultLegendContent {...props} payload={props.payload?.map((item) => ({ ...item, inactive: false }))} />;
+}
+
 // Memoized because it draws thousands of bars, and the page re-renders when a
 // refresh starts as well as when it ends.
 export default memo(function LiquidationMapChart({ model, currentPrice, symbol, height = 560 }) {
@@ -274,6 +281,7 @@ export default memo(function LiquidationMapChart({ model, currentPrice, symbol, 
             tickLine={false}
             axisLine={false}
             width={54}
+            includeHidden
           />
           <YAxis
             yAxisId="cumulative"
@@ -289,6 +297,7 @@ export default memo(function LiquidationMapChart({ model, currentPrice, symbol, 
             verticalAlign="top"
             height={58}
             iconType="square"
+            content={LegendWithBars}
             wrapperStyle={{ color: "var(--foreground)", fontSize: 12 }}
           />
           <ReferenceLine
@@ -328,21 +337,14 @@ export default memo(function LiquidationMapChart({ model, currentPrice, symbol, 
             connectNulls={false}
             isAnimationActive={false}
           />
-          <Bar
-            yAxisId="level"
-            dataKey="shortBar"
-            name="Short"
-            fill={SHORT_COLOR}
+          {/* Hidden: they supply the axis range and legend, LiquidationBars draws them. */}
+          <Bar yAxisId="level" dataKey="shortBar" name="Short" fill={SHORT_COLOR} hide />
+          <Bar yAxisId="level" dataKey="longBar" name="Long" fill={LONG_COLOR} hide />
+          <LiquidationBars
+            points={model.points}
             barSize={LIQUIDATION_BAR_SIZE}
-            isAnimationActive={false}
-          />
-          <Bar
-            yAxisId="level"
-            dataKey="longBar"
-            name="Long"
-            fill={LONG_COLOR}
-            barSize={LIQUIDATION_BAR_SIZE}
-            isAnimationActive={false}
+            shortColor={SHORT_COLOR}
+            longColor={LONG_COLOR}
           />
         </ComposedChart>
       </ResponsiveContainer>

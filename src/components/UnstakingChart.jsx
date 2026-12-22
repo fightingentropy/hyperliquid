@@ -1,5 +1,7 @@
+import { memo } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { formatCurrency } from "../lib/formatters";
+import { formatDate } from "../lib/intl";
 
 const compactFormatter = new Intl.NumberFormat("en-US", {
   notation: "compact",
@@ -12,20 +14,14 @@ function formatAxisHype(value) {
 }
 
 function formatDayTick(start) {
-  return new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" }).format(
-    new Date(start),
-  );
+  return formatDate(start, undefined, { day: "numeric", month: "short" });
 }
 
 function formatHourRange(start) {
-  const day = new Intl.DateTimeFormat(undefined, {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-  }).format(new Date(start));
-  const hour = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
+  const day = formatDate(start, undefined, { weekday: "short", day: "numeric", month: "short" });
+  const hour = (time) => formatDate(time, undefined, { hour: "2-digit", minute: "2-digit" });
 
-  return `${day}, ${hour.format(new Date(start))}–${hour.format(new Date(start + 3_600_000))}`;
+  return `${day}, ${hour(start)}–${hour(start + 3_600_000)}`;
 }
 
 // Round y-axis steps (1, 2 or 5 x 10^n) with about four bands, e.g. 0/100K/200K/300K.
@@ -78,7 +74,8 @@ function UnstakingTooltip({ active, payload, price }) {
 // HYPE unlocking (or released) per hour over a 7-day window, as on
 // hypurrscan.io/staking#unstaking. One series, so no legend: the card title
 // names it. The table below the chart lists every release behind the bars.
-export default function UnstakingChart({ buckets, price, label, height = 280 }) {
+// Memoized because the page around it re-renders every second.
+function UnstakingChart({ buckets, price, label, height = 280 }) {
   const ticks = dayTicks(buckets);
   const valueTicks = niceTicks(Math.max(0, ...buckets.map((bucket) => bucket.amount)));
 
@@ -133,3 +130,5 @@ export default function UnstakingChart({ buckets, price, label, height = 280 }) 
     </div>
   );
 }
+
+export default memo(UnstakingChart);

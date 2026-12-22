@@ -1,14 +1,16 @@
 import { ExternalLink, RefreshCw } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { fetchAllMids, fetchValidatorSummaries } from "../api/hyperliquid";
 import { fetchGlobalAliases, fetchUnstakingQueue } from "../api/hypurrscan";
 import ButtonGroup from "../components/ButtonGroup";
 import UnstakingChart from "../components/UnstakingChart";
+import { useNow } from "../hooks/useNow";
 import { usePollingResource } from "../hooks/usePollingResource";
 import { useWallets } from "../hooks/useWallets";
 import { cx } from "../lib/cx";
 import { formatCompactCurrency, formatCurrency, shortAddress } from "../lib/formatters";
+import { formatDate } from "../lib/intl";
 import {
   UNSTAKING_SORTS,
   UNSTAKING_VIEWS,
@@ -49,12 +51,12 @@ function formatCompactHype(value) {
 }
 
 function formatDay(timestamp) {
-  return new Intl.DateTimeFormat(undefined, {
+  return formatDate(timestamp, undefined, {
     month: "short",
     day: "numeric",
     hour: "2-digit",
     minute: "2-digit",
-  }).format(new Date(timestamp));
+  });
 }
 
 function formatClock(timestamp) {
@@ -62,11 +64,11 @@ function formatClock(timestamp) {
     return "—";
   }
 
-  return new Intl.DateTimeFormat(undefined, {
+  return formatDate(timestamp, undefined, {
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",
-  }).format(new Date(timestamp));
+  });
 }
 
 function errorMessage(error, fallback) {
@@ -113,10 +115,9 @@ function WindowTotalsCard({ title, caption, prefix, totals, price, loading }) {
 }
 
 // On phones the date line and value column drop out and cells pad less, so the
-// countdown, wallet and HYPE amount fit without scrolling sideways.
-function QueueRow({ row, now, wallet, price, isPast }) {
-  const gap = formatUnstakingDuration(row.time - now);
-
+// countdown, wallet and HYPE amount fit without scrolling sideways. `gap` is the
+// countdown text, not the time, so a tick only re-renders rows whose text changed.
+const QueueRow = memo(function QueueRow({ row, gap, wallet, price, isPast }) {
   return (
     <tr className="border-b border-border/60 last:border-b-0">
       <td
@@ -151,7 +152,7 @@ function QueueRow({ row, now, wallet, price, isPast }) {
       </td>
     </tr>
   );
-}
+});
 
 export default function UnstakingPage() {
   const [refreshNonce, setRefreshNonce] = useState(0);
@@ -186,11 +187,7 @@ export default function UnstakingPage() {
 
   // Re-tick once a second so countdowns run and releases move from upcoming
   // to released as their unlock time passes.
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const intervalId = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(intervalId);
-  }, []);
+  const now = useNow(1000);
 
   const entries = queue.data?.entries ?? null;
   const price = Number.isFinite(priceResource.data) ? priceResource.data : null;
@@ -390,7 +387,7 @@ export default function UnstakingPage() {
                 <QueueRow
                   key={`${row.time}-${row.user}-${index}`}
                   row={row}
-                  now={now}
+                  gap={formatUnstakingDuration(row.time - now)}
                   wallet={names.get(row.user)}
                   price={price}
                   isPast={isPast}

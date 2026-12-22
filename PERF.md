@@ -1,10 +1,13 @@
 # Performance
 
 How fast the dashboard is, how that is measured, and what has been tried.
-Measured on 21 and 22 December 2026 on a MacBook Pro M4 Pro (10 performance
-and 4 efficiency cores, 48 GB) with macOS 27.2.1, Google Chrome 159.0.8154.113
-and Node 26.14.
-Safari was not measured, because it can't be automated here.
+Every result below was measured on 22 December 2026 on a Mac mini M4
+(4 performance and 6 efficiency cores, 16 GB) with macOS 27.2.1, Google Chrome
+159.0.8154.113 and Node 26.4. Safari was not measured, because it can't be
+automated here.
+
+This is the second round. The first ran on a MacBook Pro M4 Pro, and the commit
+messages up to `ad7a724` quote it. Don't compare those figures with these.
 
 ## Run it
 
@@ -19,11 +22,11 @@ npm run perf -- open --only idle-unstaking     # hold one page open and print Ch
 To save a build to compare with, run `npm run build -- --outDir OLD_BUILD` and
 copy `_headers` into that folder.
 
-Every scenario ten times takes roughly half an hour; `-n 3` is enough for a quick
-look. The benchmark needs Google Chrome and nothing else. It serves the production
-build on localhost the way Cloudflare Pages does (Brotli, ETags, `_headers`),
-answers every API from made-up data in `scripts/perf/fixtures.mjs`, and blocks
-every other host. No real market, wallet or account is contacted.
+`-n 3` is enough for a quick look. The benchmark needs Google Chrome and the
+project's own `npm install`, nothing else. It serves the production build on
+localhost the way Cloudflare Pages does (Brotli, ETags, `_headers`), answers
+every API from made-up data in `scripts/perf/fixtures.mjs`, and blocks every
+other host. No real market, wallet or account is contacted.
 
 The sizes of the made-up answers are assumptions, not recordings: 230 perps,
 2,600 TWAP orders, 6,000 unstaking entries, 1,500 liquidation levels, 9,000
@@ -43,7 +46,9 @@ from caching files on repeat visits is probably larger here than there.
 
 ## Results
 
-Before is commit `7f9743d`. After is the last code change on this branch.
+Before is commit `7f9743d`. After is `81220a8`, the last change to the app. The
+old build compared with itself showed no difference in any measure (market flow
+10 runs, liquidation refresh 5 runs).
 
 ### Opening a page
 
@@ -51,55 +56,56 @@ Before is commit `7f9743d`. After is the last code change on this branch.
 
 | What | Unit | Before | After | Runs | Result |
 | --- | --- | --- | --- | --- | --- |
-| Market flow: largest paint | ms | 348 ± 4 | 78 ± 4 | 10 | better |
-| Market flow: chart drawn | ms | 724 ± 15.9 | 116 ± 2.97 | 10 | better |
-| Market flow, second visit: largest paint | ms | 340 ± 10 | 68 ± 0 | 10 | better |
-| Market flow, second visit: chart drawn | ms | 721 ± 27.3 | 115 ± 8.3 | 10 | better |
-| Wallet: largest paint | ms | 340 ± 3 | 80 ± 19 | 10 | better |
-| Wallet: chart drawn | ms | 735 ± 7.47 | 112 ± 7.55 | 10 | better |
-| Tracked wallets: largest paint | ms | 622 ± 48 | 356 ± 25 | 10 | better |
-| Tracked wallets: chart drawn | ms | 421 ± 19.2 | 132 ± 12 | 10 | better |
-| Unstaking: largest paint | ms | 340 ± 7 | 78 ± 4 | 10 | better |
-| Unstaking: chart drawn | ms | 397 ± 12.7 | 97 ± 1.18 | 10 | better |
-| Liquidation map: largest paint | ms | 340 ± 10 | 76 ± 56 | 10 | better |
-| Liquidation map: chart drawn | ms | 564 ± 19.1 | 117 ± 2.05 | 10 | better |
-| Relative strength: largest paint | ms | 338 ± 8 | 76 ± 7 | 10 | better |
-| Relative strength: chart drawn | ms | 702 ± 26 | 110 ± 5.4 | 10 | better |
-| Market flow, slow: largest paint | ms | 1596 ± 12 | 1592 ± 6 | 7 | within noise |
-| Market flow, slow: chart drawn | ms | 3431 ± 14 | 2817 ± 15.4 | 7 | better |
-| Market flow, second visit, slow: largest paint | ms | 964 ± 12 | 344 ± 0 | 5 | better |
-| Market flow, second visit, slow: chart drawn | ms | 1940 ± 17.9 | 786 ± 12.4 | 5 | better |
+| Market flow: largest paint | ms | 356 ± 4 | 76 ± 7 | 10 | better |
+| Market flow: chart drawn | ms | 759 ± 9.35 | 110 ± 2.28 | 10 | better |
+| Market flow, second visit: largest paint | ms | 358 ± 4 | 72 ± 11 | 10 | better |
+| Market flow, second visit: chart drawn | ms | 765 ± 13.5 | 115 ± 4.87 | 10 | better |
+| Wallet: largest paint | ms | 348 ± 0 | 70 ± 8 | 10 | better |
+| Wallet: chart drawn | ms | 770 ± 10 | 105 ± 2 | 10 | better |
+| Tracked wallets: largest paint | ms | 640 ± 41 | 344 ± 30 | 10 | better |
+| Tracked wallets: chart drawn | ms | 426 ± 22 | 121 ± 7.73 | 10 | better |
+| Unstaking: largest paint | ms | 348 ± 3 | 76 ± 7 | 10 | better |
+| Unstaking: chart drawn | ms | 411 ± 3.57 | 94.4 ± 0.55 | 10 | better |
+| Liquidation map: largest paint | ms | 348 ± 4 | 76 ± 45 | 10 | better |
+| Liquidation map: chart drawn | ms | 580 ± 3.57 | 114 ± 2.27 | 10 | better |
+| Relative strength: largest paint | ms | 342 ± 7 | 78 ± 7 | 10 | better |
+| Relative strength: chart drawn | ms | 740 ± 9.2 | 109 ± 11.1 | 10 | better |
+| Market flow, slow: largest paint | ms | 1580 ± 6 | 1580 ± 6 | 6 | within noise |
+| Market flow, slow: chart drawn | ms | 3407 ± 9.45 | 2790 ± 11.3 | 6 | better |
+| Market flow, second visit, slow: largest paint | ms | 932 ± 20 | 332 ± 4 | 5 | better |
+| Market flow, second visit, slow: chart drawn | ms | 1907 ± 7.6 | 762 ± 2.5 | 5 | better |
+| Market flow, slow: first paint | ms | 988 ± 3 | 998 ± 4 | 6 | worse |
+| Market flow, second visit, slow: first paint | ms | 456 ± 8 | 280 ± 8 | 5 | better |
 
-First paint did not change on a fast connection. On the slow one it was about
-8 ms later in two separate comparisons (1000 to 1008 ms and 1004 to 1012 ms),
-which is at the edge of what can be measured.
+First paint did not change on a fast connection: between 44 and 52 ms in both
+builds, on every page.
 
 Main-thread time in the first 4 seconds (14 seconds when slow):
 
 | What | Unit | Before | After | Runs | Result |
 | --- | --- | --- | --- | --- | --- |
-| Market flow | ms | 171 ± 10.6 | 135 ± 10.2 | 10 | better |
-| Market flow, second visit | ms | 179 ± 22.1 | 134 ± 12.8 | 10 | better |
-| Wallet | ms | 152 ± 7.35 | 116 ± 4.98 | 10 | better |
-| Tracked wallets | ms | 345 ± 46.6 | 345 ± 24.3 | 10 | within noise |
-| Unstaking | ms | 248 ± 13.3 | 116 ± 7.12 | 10 | better |
-| Liquidation map | ms | 292 ± 19.3 | 117 ± 2.34 | 10 | better |
-| Relative strength | ms | 122 ± 24.6 | 98.3 ± 2.06 | 10 | within noise |
-| Market flow, slow | ms | 651 ± 19.5 | 626 ± 15.4 | 7 | better |
-| Market flow, second visit, slow | ms | 636 ± 2.79 | 601 ± 4.13 | 5 | better |
+| Market flow | ms | 204 ± 10.5 | 142 ± 4.28 | 10 | better |
+| Market flow, second visit | ms | 208 ± 16.5 | 147 ± 3.97 | 10 | better |
+| Wallet | ms | 169 ± 5.65 | 111 ± 0.53 | 10 | better |
+| Tracked wallets | ms | 355 ± 42 | 338 ± 20.4 | 10 | within noise |
+| Unstaking | ms | 288 ± 6.32 | 123 ± 3.76 | 10 | better |
+| Liquidation map | ms | 301 ± 3.87 | 114 ± 1.94 | 10 | better |
+| Relative strength | ms | 145 ± 8.11 | 94.4 ± 1.58 | 10 | better |
+| Market flow, slow | ms | 598 ± 7.38 | 563 ± 3.71 | 6 | better |
+| Market flow, second visit, slow | ms | 611 ± 22.1 | 569 ± 10.7 | 5 | better |
 
 ### Using a page
 
 | What | Unit | Before | After | Runs | Result |
 | --- | --- | --- | --- | --- | --- |
-| Refresh the liquidation map: typical click to next paint | ms | 125 ± 5.55 | 7.95 ± 0.95 | 5 | better |
-| Refresh the liquidation map: slowest click to next paint | ms | 131 ± 3.1 | 12.4 ± 1.4 | 5 | better |
-| Refresh the liquidation map: main thread per click | ms | 241 ± 0.96 | 46 ± 4.38 | 5 | better |
-| Market flow, 8 controls: typical click to next paint | ms | 19.5 ± 1.35 | 19.7 ± 5.96 | 10 | within noise |
-| Market flow, 8 controls: main thread per click | ms | 75.8 ± 3.1 | 67.6 ± 4.67 | 10 | better |
-| Wallet, 6 tabs: typical click to next paint | ms | 19.7 ± 1.65 | 20 ± 3.2 | 5 | within noise |
-| Wallet, 6 tabs: main thread per click | ms | 41 ± 2.14 | 38.1 ± 3.79 | 5 | within noise |
-| Relative strength, moving over the chart: main thread per move | ms | 2.45 ± 0.031 | 2.32 ± 0.13 | 5 | within noise |
+| Refresh the liquidation map: typical click to next paint | ms | 136 ± 9.15 | 9 ± 1.1 | 5 | better |
+| Refresh the liquidation map: slowest click to next paint | ms | 138 ± 4.9 | 12.1 ± 1.9 | 5 | better |
+| Refresh the liquidation map: main thread per click | ms | 259 ± 9.09 | 55.9 ± 4.6 | 5 | better |
+| Market flow, 8 controls: typical click to next paint | ms | 21 ± 6.7 | 23.2 ± 4.28 | 10 | within noise |
+| Market flow, 8 controls: main thread per click | ms | 94.7 ± 2.4 | 85.3 ± 2.54 | 10 | better |
+| Wallet, 6 tabs: typical click to next paint | ms | 26.2 ± 1.05 | 20.8 ± 3.7 | 5 | better |
+| Wallet, 6 tabs: main thread per click | ms | 51.6 ± 0.04 | 46.3 ± 2.34 | 5 | better |
+| Relative strength, moving over the chart: main thread per move | ms | 3.64 ± 0.19 | 3.72 ± 0.1 | 5 | within noise |
 
 "Next paint" is the first frame after the click. New data arrives and is drawn
 later, and the main-thread row includes that work.
@@ -108,30 +114,33 @@ later, and the main-thread row includes that work.
 
 | What | Unit | Before | After | Runs | Result |
 | --- | --- | --- | --- | --- | --- |
-| Unstaking: Chrome's CPU | % | 6.04 ± 0.44 | 1.84 ± 0.11 | 5 | better |
-| Unstaking: main thread | ms/s | 36.8 ± 0.46 | 6.42 ± 0.76 | 5 | better |
-| Unstaking, hidden tab: Chrome's CPU | % | 20.8 ± 2.09 | 0.39 ± 0.083 | 5 | better |
-| Unstaking, hidden tab: main thread | ms/s | 185 ± 18.7 | 0.18 ± 0.16 | 5 | better |
-| Market flow: Chrome's CPU | % | 2.43 ± 0.1 | 2.53 ± 0.045 | 5 | within noise |
-| Market flow: main thread | ms/s | 9.19 ± 0.3 | 8.93 ± 0.16 | 5 | within noise |
-| Market flow, hidden tab: Chrome's CPU | % | 0.4 ± 0.064 | 0.38 ± 0.23 | 5 | within noise |
-| Market flow, hidden tab: main thread | ms/s | 1.33 ± 0.19 | 0.26 ± 0.052 | 5 | better |
-| Unstaking: Chrome's energy | mW | 103 ± 18.4 | 8 ± 4.15 | 5 | better |
-| Unstaking: interrupt wakeups | per s | 26.6 ± 0.1 | 20.1 ± 0.5 | 5 | better |
-| Unstaking: Chrome's memory | MB | 600 ± 12 | 497 ± 3 | 5 | better |
-| Unstaking, hidden tab: Chrome's energy | mW | 21.8 ± 4.29 | 3.19 ± 1.05 | 5 | better |
-| Unstaking, hidden tab: interrupt wakeups | per s | 15.9 ± 0.11 | 14 ± 0.11 | 5 | better |
-| Unstaking, hidden tab: Chrome's memory | MB | 358 ± 4 | 349 ± 4 | 5 | within noise |
-| Market flow: Chrome's energy | mW | 15.1 ± 3.67 | 15.7 ± 3.35 | 5 | within noise |
-| Market flow: interrupt wakeups | per s | 31.2 ± 0.52 | 27.3 ± 3.44 | 5 | within noise |
-| Market flow: Chrome's memory | MB | 533 ± 2 | 611 ± 1 | 5 | within noise |
+| Unstaking: Chrome's CPU | % | 6.05 ± 0.44 | 1.47 ± 0.06 | 5 | better |
+| Unstaking: main thread | ms/s | 43.2 ± 3.37 | 8.34 ± 0.3 | 5 | better |
+| Unstaking: Chrome's energy | mW | 71.3 ± 5.15 | 1.74 ± 0.11 | 5 | better |
+| Unstaking: interrupt wakeups | per s | 16.7 ± 1 | 11 ± 0.57 | 5 | better |
+| Unstaking: Chrome's memory | MB | 514 ± 4 | 426 ± 6 | 5 | better |
+| Unstaking, hidden tab: Chrome's CPU | % | 14.5 ± 6.37 | 0.45 ± 0.04 | 5 | better |
+| Unstaking, hidden tab: main thread | ms/s | 148 ± 46.1 | 0.07 ± 0 | 5 | better |
+| Unstaking, hidden tab: Chrome's energy | mW | 15.9 ± 1.44 | 0.21 ± 0.07 | 5 | better |
+| Unstaking, hidden tab: interrupt wakeups | per s | 13.8 ± 0.73 | 12.7 ± 0.57 | 5 | within noise |
+| Unstaking, hidden tab: Chrome's memory | MB | 372 ± 9 | 371 ± 2 | 5 | within noise |
+| Market flow: Chrome's CPU | % | 3.01 ± 0.38 | 2.65 ± 0.09 | 4 | within noise |
+| Market flow: main thread | ms/s | 11.9 ± 0.89 | 9.95 ± 0.42 | 4 | within noise |
+| Market flow: Chrome's energy | mW | 8.22 ± 1.07 | 8.04 ± 0.41 | 4 | within noise |
+| Market flow: interrupt wakeups | per s | 21.5 ± 2.19 | 21.6 ± 1.96 | 4 | within noise |
+| Market flow: Chrome's memory | MB | 501 ± 2.75 | 507 ± 4.5 | 4 | within noise |
+| Market flow, hidden tab: Chrome's CPU | % | 0.78 ± 0.08 | 0.7 ± 0.06 | 5 | within noise |
+| Market flow, hidden tab: main thread | ms/s | 2.33 ± 1.09 | 0.12 ± 0.45 | 5 | better |
+| Market flow, hidden tab: Chrome's energy | mW | 0.55 ± 0.32 | 0.42 ± 0.02 | 5 | within noise |
+| Market flow, hidden tab: interrupt wakeups | per s | 15.7 ± 0.55 | 14.3 ± 0.68 | 5 | better |
+| Market flow, hidden tab: Chrome's memory | MB | 378 ± 0 | 379 ± 2 | 5 | within noise |
 
-The energy, wakeup and memory rows come from macOS counters for the whole
-Chrome process tree, read by a tool that is not part of this repository.
-
-Market flow's memory looks 78 MB higher because it was read once, 16 seconds in.
-Chrome's GPU process switches between about 216 and 299 MB in both builds as the
-page updates. Averaged over 75 seconds it held 263 MB in both (5 passes each).
+All of these were read 8 seconds after the chart was drawn (11 for
+unstaking), because Chrome does some one-time work of its own shortly after it
+starts, with either build, and that would hide the difference. Energy, wakeups
+and memory cover the whole Chrome process tree and were read by a tool that is
+not part of this repository. Four runs are too few to call a change real, so
+market flow in a visible tab can only show "within noise".
 
 ### Size
 
@@ -139,31 +148,53 @@ page updates. Averaged over 75 seconds it held 263 MB in both (5 passes each).
 | --- | --- | --- |
 | Whole build | 9.10 MB | 7.01 MB |
 | SVG images, mostly token icons | 4.52 MB | 2.44 MB |
-| JavaScript, uncompressed | 999.5 KB | 1,001.9 KB |
+| The 16 changed icons, compressed (Brotli 5) | 1.38 MB | 0.55 MB |
+| JavaScript, uncompressed | 999.5 KB | 1,002.0 KB |
 | First visit to market flow, downloaded | 626 KB | 609 KB |
+| Page elements, unstaking | 5,681 | 2,635 |
+| Page elements, liquidation map | 14,896 | 2,918 |
+| JavaScript memory, unstaking | 24.1 MB | 14.1 MB |
+| JavaScript memory, liquidation map | 42.5 MB | 16.5 MB |
 
 ### What got worse
 
-- The JavaScript is 2.4 KB (0.2%) larger before compression.
-- Market flow and relative strength hold 2 more page elements (3,483 instead of
-  3,481 on market flow).
-- First paint on a slow connection may be 8 ms later, as described above.
+- On a slow connection the first paint of a first visit comes 10 ms (1%) later.
+  The largest paint is unchanged there: the changes up to `6da5dd7` made it
+  about 28 ms later (1584 to 1612 ms) and change 12 won that back (1580 ms).
+- The JavaScript is 2.5 KB (0.3%) larger before compression.
+- Market flow, relative strength and tracked wallets hold 2 more page elements.
 
 ### Did the look change?
 
-12 views were compared in dark and light, on desktop and mobile. At most 0.0196%
-of the pixels differ, which is also the most the old build differs from itself.
+12 views were compared in dark and light, on desktop and mobile. At most 0.0024%
+of the pixels differ, and 37 of the 48 pictures are identical. The old build
+compared with itself differs in at most 0.0196%.
+
+Some of the 16 smaller icons are not identical to the old ones. At the size the
+app shows them (20 px, on 1x, 2x and 3x screens) the Meta icon differs in up to
+3% of its pixels and NEIRO in up to 1.1%, by at most 64 of 255 levels. The
+others stay at or below 0.5%. On a 1x screen 13 of the 16 are identical.
+
+The liquidation map moves less while it loads: its layout shift fell from 0.115
+to 0 in 8 of 10 loads (1 of 4 with a CPU four times slower). No other page
+shifted measurably more or less.
 
 ## What was changed
 
-Each commit message has the numbers for that change alone.
+Each commit message has the numbers for that change alone, from the first round.
+The second round measured changes 1 to 6 and 9 to 12 again one by one (12 with
+two small fixes on top), and each gain held. Changes 7 and 8 were checked in the
+built files. The commit for change 7 says 1.66 to 0.56 MB compressed; the second
+round found 1.38 to 0.55 MB.
 
 1. **Pages and charts show as soon as their code has loaded.** React holds a
    loading placeholder for at least 300 ms before it shows what replaced it.
    A page with a chart hit that twice. `PromptSuspense` re-renders when the
    code arrives, which avoids the wait.
 2. **Number and date formatters are reused.** Tables built a new
-   `Intl.NumberFormat` for each cell. `src/lib/intl.js` keeps at most 100.
+   `Intl.NumberFormat` for each cell. `src/lib/intl.js` keeps at most 100. Date
+   formatters are kept apart by time zone, so dates stay right when the
+   computer's zone changes while the page is open.
 3. **The unstaking page updates only what changed.** Its one-second clock
    redrew the bar chart and every row. Now a row redraws when its own countdown
    text changes, and nothing runs while the tab is hidden.
@@ -179,11 +210,15 @@ Each commit message has the numbers for that change alone.
    browsers would keep that under the script's name.
 10. **The liquidation chart is drawn once per refresh** instead of twice.
 11. **Liquidation bars are plain shapes.** Recharts wraps every bar in its own
-    group with event handlers.
+    group with event handlers. They are clipped at the sides only, as recharts
+    does; clipping the bottom too removes color from the last row of pixels.
 12. **The first page's code is requested before React renders** instead of when
     its route first draws.
 
 ## What was tried and dropped
+
+These figures are from the first round, on the MacBook Pro. They were not
+measured again.
 
 - **Preloading the visited page's code from `index.html`.** On the slow
   connection the largest paint came earlier (1616 to 1244 ms) but the first
@@ -202,7 +237,7 @@ Each commit message has the numbers for that change alone.
 - **Finding 4-hour chart buckets with arithmetic instead of dates.** No gain:
   6218 ± 105 against 6171 ± 33 million instructions for eight clicks.
 
-The last three came one after another, which is where this round stopped. Most
+The last three came one after another, which is where that round stopped. Most
 of the time that is left is spent inside React and recharts.
 
 ## What could still be done

@@ -31,8 +31,34 @@ export function loadWithReloadOnce(load, { storage, reload, now = Date.now } = {
   });
 }
 
+// Counts finished chunks so PromptSuspense can render as soon as one arrives.
+const loadListeners = new Set();
+let loadedCount = 0;
+
+export function subscribeToLoads(listener) {
+  loadListeners.add(listener);
+  return () => loadListeners.delete(listener);
+}
+
+export function getLoadedCount() {
+  return loadedCount;
+}
+
+// React.lazy that reports when its code is in. The report waits for a new task,
+// because React records the loaded component only after this promise settles.
+export function lazyPart(load) {
+  return lazy(async () => {
+    const module = await load();
+    setTimeout(() => {
+      loadedCount += 1;
+      loadListeners.forEach((listener) => listener());
+    });
+    return module;
+  });
+}
+
 export function lazyPage(load) {
-  return lazy(() =>
+  return lazyPart(() =>
     loadWithReloadOnce(load, {
       storage: getBrowserStorage("sessionStorage"),
       reload: typeof window !== "undefined" ? () => window.location.reload() : null,

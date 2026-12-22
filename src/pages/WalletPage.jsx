@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   fetchAllClearinghouseStates,
@@ -17,6 +17,7 @@ import {
 import { fetchWalletNotionalDeltas, fetchWalletResolve } from "../api/qwantify";
 import ButtonGroup from "../components/ButtonGroup";
 import DeferredMount from "../components/DeferredMount";
+import PromptSuspense from "../components/PromptSuspense";
 import WalletPickerPanel from "../components/WalletPickerPanel";
 import {
   WalletErrorState,
@@ -32,6 +33,7 @@ import {
 } from "../components/WalletPanels";
 import { usePollingResource } from "../hooks/usePollingResource";
 import { cx } from "../lib/cx";
+import { lazyPart } from "../lib/lazyPage";
 import {
   PERFORMANCE_METRIC_OPTIONS,
   PERFORMANCE_RANGE_OPTIONS,
@@ -54,8 +56,8 @@ import {
 } from "../lib/wallet";
 import { formatCurrency, shortAddress } from "../lib/formatters";
 
-const WalletPerformanceChart = lazy(() => import("../components/WalletPerformanceChart"));
-const WalletCompositionCard = lazy(() => import("../components/WalletCompositionCard"));
+const WalletPerformanceChart = lazyPart(() => import("../components/WalletPerformanceChart"));
+const WalletCompositionCard = lazyPart(() => import("../components/WalletCompositionCard"));
 
 function panelStatus(resource, label) {
   const detail = resource.error instanceof Error ? ` ${resource.error.message}` : "";
@@ -362,9 +364,9 @@ export default function WalletPage() {
   );
   const composition = compositionSlices.length ? (
     <DeferredMount fallback={<CompositionLoadingState />}>
-      <Suspense fallback={<CompositionLoadingState />}>
+      <PromptSuspense fallback={<CompositionLoadingState />}>
         <WalletCompositionCard slices={compositionSlices} />
-      </Suspense>
+      </PromptSuspense>
     </DeferredMount>
   ) : portfolioResource.isLoading || holdingsBundleResource.isLoading ? (
     <CompositionLoadingState />
@@ -457,13 +459,13 @@ export default function WalletPage() {
                 />
               ) : (
                 <DeferredMount fallback={<ChartLoadingState />}>
-                  <Suspense fallback={<ChartLoadingState />}>
+                  <PromptSuspense fallback={<ChartLoadingState />}>
                     <WalletPerformanceChart
                       data={performanceSeries}
                       metric={performanceMetric}
                       loading={portfolioResource.isLoading}
                     />
-                  </Suspense>
+                  </PromptSuspense>
                 </DeferredMount>
               )}
             </div>

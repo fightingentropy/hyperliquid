@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { fetchHourlyCandles } from "../api/hyperliquid";
 import { fetchMarketFlowBatch, fetchMarketFlowSummaries } from "../api/marketFlow";
@@ -6,9 +6,11 @@ import ButtonGroup from "../components/ButtonGroup";
 import DeferredMount from "../components/DeferredMount";
 import NetworkPulse from "../components/NetworkPulse";
 import ParticipantListCard from "../components/ParticipantListCard";
+import PromptSuspense from "../components/PromptSuspense";
 import { usePollingResource } from "../hooks/usePollingResource";
 import { cx } from "../lib/cx";
 import { formatCompactCurrency2, formatCompactSignedCurrency2 } from "../lib/formatters";
+import { lazyPart } from "../lib/lazyPage";
 import {
   ASSET_OPTIONS,
   CHART_WINDOWS,
@@ -24,7 +26,7 @@ import {
   parseMarketFlowState,
 } from "../lib/marketFlow";
 
-const MarketFlowChart = lazy(() => import("../components/MarketFlowChart"));
+const MarketFlowChart = lazyPart(() => import("../components/MarketFlowChart"));
 
 function routeErrorMessage(error, fallback) {
   return error instanceof Error ? error.message : fallback;
@@ -373,7 +375,7 @@ export default function MarketFlowPage() {
           ) : null}
           {!chartLoading && !chartError && chartData.length ? (
             <DeferredMount fallback={<ChartLoadingState />}>
-              <Suspense fallback={<ChartLoadingState />}>
+              <PromptSuspense fallback={<ChartLoadingState />}>
                 <MarketFlowChart
                   data={chartData}
                   chartWindow={state.chartWindow}
@@ -383,7 +385,7 @@ export default function MarketFlowPage() {
                   seriesVisibility={seriesVisibility}
                   onLegendClick={handleLegendClick}
                 />
-              </Suspense>
+              </PromptSuspense>
             </DeferredMount>
           ) : null}
           <p className="mt-3 text-xs text-muted-foreground">

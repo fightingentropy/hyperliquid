@@ -1,11 +1,13 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { SlidersHorizontal } from "lucide-react";
 import { fetchRelativeStrengthMarkets, fetchRelativeStrengthUniverse } from "../api/hyperliquid";
 import ButtonGroup from "../components/ButtonGroup";
 import DeferredMount from "../components/DeferredMount";
 import MetricCard from "../components/MetricCard";
+import PromptSuspense from "../components/PromptSuspense";
 import RelativeStrengthConfigModal from "../components/RelativeStrengthConfigModal";
 import { usePollingResource } from "../hooks/usePollingResource";
+import { lazyPart } from "../lib/lazyPage";
 import { readStorageItem, writeStorageItem } from "../lib/safeStorage";
 import { formatPercent, formatSignedPercent } from "../lib/formatters";
 import {
@@ -22,7 +24,7 @@ import {
   resolveRelativeStrengthFocus,
 } from "../lib/relativeStrength";
 
-const RelativeStrengthChart = lazy(() => import("../components/RelativeStrengthChart"));
+const RelativeStrengthChart = lazyPart(() => import("../components/RelativeStrengthChart"));
 const RELATIVE_STRENGTH_MODEL_STORAGE_KEY = "hl-stats.relativeStrengthModel.v1";
 
 function uniqueSymbols(symbols) {
@@ -382,7 +384,7 @@ export default function RelativeStrengthPage() {
 
         {model.assets.length ? (
           <DeferredMount fallback={<ChartLoadingState />}>
-            <Suspense fallback={<ChartLoadingState />}>
+            <PromptSuspense fallback={<ChartLoadingState />}>
               <RelativeStrengthChart
                 model={model}
                 showRanking={showRanking}
@@ -390,7 +392,7 @@ export default function RelativeStrengthPage() {
                 onFocusChange={setSelectedBenchmark}
                 onToggleVisibility={handleToggleVisibility}
               />
-            </Suspense>
+            </PromptSuspense>
           </DeferredMount>
         ) : null}
       </section>

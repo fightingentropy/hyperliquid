@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Activity,
   BookOpen,
@@ -27,6 +27,7 @@ import { cx } from "../lib/cx";
 import { readStorageItem, writeStorageItem } from "../lib/safeStorage";
 import { useWallets } from "../hooks/useWallets";
 import { saveTheme } from "../lib/theme";
+import PromptSuspense from "./PromptSuspense";
 import WalletFormModal from "./WalletFormModal";
 
 const SIDEBAR_COLLAPSE_STORAGE_KEY = "qf-sidebar-collapsed";
@@ -502,9 +503,9 @@ export default function AppShell() {
         </header>
 
         <main className="qf-page">
-          <Suspense fallback={<PageLoadingState />}>
+          <PromptSuspense fallback={<PageLoadingState />}>
             <Outlet />
-          </Suspense>
+          </PromptSuspense>
         </main>
       </div>
 

@@ -1,5 +1,5 @@
 import { RefreshCw } from "lucide-react";
-import { lazy, Suspense, useId, useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import {
   fetchGenesisInfo,
   fetchHolderDistribution,
@@ -7,9 +7,11 @@ import {
 } from "../api/tokenAnalytics";
 import DeferredMount from "../components/DeferredMount";
 import MetricCard from "../components/MetricCard";
+import PromptSuspense from "../components/PromptSuspense";
 import { usePollingResource } from "../hooks/usePollingResource";
 import { cx } from "../lib/cx";
 import { formatCount } from "../lib/formatters";
+import { lazyPart } from "../lib/lazyPage";
 import {
   DEFAULT_TOKEN_SYMBOL,
   buildDistributionBuckets,
@@ -21,7 +23,7 @@ import {
   parseHolderBalances,
 } from "../lib/tokenAnalytics";
 
-const TokenDistributionChart = lazy(() => import("../components/TokenDistributionChart"));
+const TokenDistributionChart = lazyPart(() => import("../components/TokenDistributionChart"));
 
 const CHART_HEIGHT = 360;
 
@@ -167,14 +169,14 @@ function DistributionCard({
   } else {
     chart = (
       <DeferredMount fallback={<ChartLoadingState />}>
-        <Suspense fallback={<ChartLoadingState />}>
+        <PromptSuspense fallback={<ChartLoadingState />}>
           <TokenDistributionChart
             buckets={buckets}
             countLabel={countLabel}
             cumulativeLabel={cumulativeLabel}
             height={CHART_HEIGHT}
           />
-        </Suspense>
+        </PromptSuspense>
       </DeferredMount>
     );
   }

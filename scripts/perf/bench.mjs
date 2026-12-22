@@ -11,7 +11,7 @@
 //   npm run perf -- open --only idle-unstaking   open one page, print Chrome's process id, wait for Ctrl-C
 //   Other flags: -n RUNS (default 10), --json FILE, --out DIR (screenshots)
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -294,6 +294,11 @@ if (unknown || !["measure", "shots", "serve", "open"].includes(mode)) {
   console.error(`\nScenarios: ${Object.keys(SCENARIOS).join(", ")}`);
   process.exit(2);
 }
+const missing = [flags.vs, flags.build].find((directory) => directory && !existsSync(join(directory, "index.html")));
+if (missing) {
+  console.error(`No build in ${missing}`);
+  process.exit(2);
+}
 
 const scratch = mkdtempSync(join(tmpdir(), "hl-perf-build-"));
 let build = flags.build;
@@ -309,6 +314,8 @@ if (!build) {
 const servers = await Promise.all((flags.vs ? [flags.vs, build] : [build]).map((directory, index) => serve(directory, Number(flags.port) && Number(flags.port) + index)));
 const bases = servers.map((server) => server.url);
 const interrupted = new Promise((done) => process.once("SIGINT", done));
+// Ctrl-C also ends Chrome, and a page that is gone never answers.
+const untilInterrupted = (work) => Promise.race([work, interrupted.then(() => Promise.reject(new Error("Interrupted")))]);
 let chrome = null;
 
 try {
@@ -319,7 +326,7 @@ try {
     chrome = await launchChrome();
   }
   if (mode === "shots") {
-    await compareScreenshots(chrome, bases.length > 1 ? bases : [bases[0], bases[0]], flags.out);
+    await untilInterrupted(compareScreenshots(chrome, bases.length > 1 ? bases : [bases[0], bases[0]], flags.out));
     console.log(`images in ${flags.out}`);
   } else if (mode === "open") {
     const scenario = SCENARIOS[names[0]];
@@ -335,11 +342,11 @@ try {
     for (const name of names) {
       const scenario = SCENARIOS[name];
       const results = bases.map(() => []);
-      await scenario.run(chrome, bases[0], scenario); // warms up Chrome and the server; not counted
+      await untilInterrupted(scenario.run(chrome, bases[0], scenario)); // warms up Chrome and the server; not counted
       for (let run = 0; run < Number(flags.runs); run += 1) {
         const order = run % 2 ? [...bases.keys()].reverse() : [...bases.keys()];
         for (const index of order) {
-          results[index].push(await scenario.run(chrome, bases[index], scenario));
+          results[index].push(await untilInterrupted(scenario.run(chrome, bases[index], scenario)));
         }
       }
       report(name, results);
@@ -357,3 +364,4 @@ try {
   servers.forEach((server) => server.close());
   rmSync(scratch, { recursive: true, force: true });
 }
+process.exit();

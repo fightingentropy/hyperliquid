@@ -738,6 +738,11 @@ export async function fetchUserNonFundingLedgerUpdates({ user, startTime, endTim
   }, { cacheTtlMs: LIVE_CACHE_TTL_MS });
 }
 
+// HyperCore token index 0 is USDC. The history includes inactive trial days.
+export async function fetchUsdcInterestHistory() {
+  return requestHyperliquidInfo({ type: "aqav2InterestHistory", token: 0 });
+}
+
 function parseWatchMarket(universe, assetCtxs, { dex = "", marketType = "crypto" } = {}) {
   return universe
     .map((asset, index) => {

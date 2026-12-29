@@ -4,6 +4,7 @@ import {
   BookOpen,
   Check,
   ChevronDown,
+  CircleDollarSign,
   Compass,
   Copy,
   ExternalLink,
@@ -103,6 +104,12 @@ const NAV_SECTIONS = [
         subtitle: "HYPE leaving staking",
       },
       {
+        label: "USDC Revenue",
+        path: "/usdc-revenue",
+        icon: CircleDollarSign,
+        subtitle: "Reserve interest and payments",
+      },
+      {
         label: "Team Wallets",
         path: "/team-wallets",
         icon: Users2,
@@ -165,6 +172,7 @@ function resolvePageHeader(pathname) {
     { pattern: "/market-flow", title: "Market Flow" },
     { pattern: "/liquidations", title: "Liquidations" },
     { pattern: "/unstaking", title: "Unstaking Queue" },
+    { pattern: "/usdc-revenue", title: "USDC Revenue" },
     { pattern: "/relative-strength", title: "Relative Strength" },
     { pattern: "/watch", title: "Watchlist" },
     { pattern: "/research", title: "Equity Research" },

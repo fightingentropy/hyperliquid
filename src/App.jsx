@@ -25,6 +25,7 @@ const EntitiesPage = page(() => import("./pages/EntitiesPage"), "/entities");
 const EntityPage = page(() => import("./pages/EntityPage"), "/entities/:entityId");
 const TrackedWalletsPage = page(() => import("./pages/TrackedWalletsPage"), "/tracked");
 const UnstakingPage = page(() => import("./pages/UnstakingPage"), "/unstaking");
+const UsdcRevenuePage = page(() => import("./pages/UsdcRevenuePage"), "/usdc-revenue");
 
 // Everything used to live under /app; keep old links and bookmarks working.
 function LegacyAppRedirect() {
@@ -46,6 +47,7 @@ export default function App() {
           <Route path="market-flow" element={<MarketFlowPage />} />
           <Route path="liquidations" element={<LiquidationMapPage />} />
           <Route path="unstaking" element={<UnstakingPage />} />
+          <Route path="usdc-revenue" element={<UsdcRevenuePage />} />
           <Route path="relative-strength" element={<RelativeStrengthPage />} />
           <Route path="watch" element={<WatchPage />} />
           <Route path="research" element={<ResearchPage />} />

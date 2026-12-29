@@ -34,6 +34,129 @@ body {
   text-decoration: underline;
 }
 
+.qf-usdc-intro {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+}
+
+.qf-usdc-intro h2 {
+  display: none;
+}
+
+.qf-usdc-intro p {
+  max-width: 54rem;
+}
+
+@media (max-width: 1024px) {
+  .qf-usdc-intro {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .qf-usdc-intro h2 {
+    display: block;
+  }
+
+  .qf-usdc-intro p {
+    flex-basis: 100%;
+    order: 1;
+  }
+}
+
+.qf-usdc-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.qf-usdc-key::before {
+  content: "";
+  width: 1rem;
+  height: 2px;
+  background: var(--primary);
+}
+
+.qf-usdc-key.is-paid::before {
+  background: var(--flow-buy);
+}
+
+.qf-revenue-bar {
+  display: flex;
+  gap: 2px;
+  height: 0.75rem;
+  overflow: hidden;
+  border-radius: 2px;
+}
+
+.qf-revenue-mix {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.qf-revenue-mix > div {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.qf-revenue-mix dt,
+.qf-revenue-mix dd:first-of-type {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+}
+
+.qf-revenue-mix dt::before {
+  content: "";
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 2px;
+  background: var(--source-color);
+}
+
+@media (max-width: 639px) {
+  .qf-revenue-windows button {
+    padding-inline: 0.5rem;
+  }
+
+  .qf-revenue-mix {
+    grid-template-columns: 1fr;
+  }
+
+  .qf-revenue-mix > div {
+    grid-template-columns: 1fr auto;
+    gap: 0 0.5rem;
+  }
+
+  .qf-revenue-mix dd:first-of-type {
+    grid-area: 1 / 2 / 3;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0;
+  }
+}
+
+.qf-usdc-table :is(th, td) {
+  border-top: 1px solid var(--border);
+  padding: 0.8rem 1.25rem;
+  font-weight: 400;
+}
+
+@media (max-width: 1200px) {
+  .qf-usdc-table :is(th, td) {
+    padding: 0.75rem 0.5rem;
+    font-size: 0.75rem;
+  }
+}
+
+@media (max-width: 360px) {
+  .qf-usdc-table :is(th, td) {
+    padding-inline: 0.25rem;
+  }
+}
+
 /* Wallet column of the unstaking queue: narrow on phones so the amount fits. */
 .qf-unstaking-wallet {
   max-width: 8rem;

@@ -1,12 +1,14 @@
-import { useEffect, useRef, useState } from "react";
-import { ChartNoAxesColumn, Maximize, Minimize } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { ArrowDownToLine, ChartNoAxesColumn, Maximize, Minimize } from "lucide-react";
 import { FUND_INTERVALS } from "../lib/assistanceFund";
-import { formatCompactCurrency, formatCurrency, formatPrice, formatSignedPercent } from "../lib/formatters";
+import { formatCompactCurrency, formatCompactCurrency2, formatCurrency, formatPrice, formatSignedPercent } from "../lib/formatters";
 import TokenMark from "./TokenMark";
 
 const day = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 const month = new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
 const clock = new Intl.DateTimeFormat("en-GB", { timeStyle: "short", timeZone: "UTC" });
+const paymentDate = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "medium", hourCycle: "h23", timeZone: "UTC" });
+const quantity = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 const up = "var(--af-up)";
 const down = "var(--af-down)";
 
@@ -37,6 +39,73 @@ function CandleDetail({ candle, interval, left }) {
   );
 }
 
+function PaymentDetails({ payments }) {
+  return payments.map(({ time, amount, until, buybacks }) => (
+    <dl className="af-payment-row" key={time}>
+      <div><dt>Received (UTC)</dt><dd>{paymentDate.format(time)}</dd></div>
+      <div><dt>Payment</dt><dd className="af-blue">{formatCurrency(amount, 2)}</dd></div>
+      <div><dt>Buys until (UTC)</dt><dd>{until ? paymentDate.format(until) : "Latest update"}</dd></div>
+      <div><dt>USDC spent</dt><dd className="af-mint">{buybacks?.estimated && "≈"}{formatCurrency(buybacks?.usd, 2)}</dd></div>
+      <div><dt>HYPE bought</dt><dd>{buybacks?.estimated && "≈"}{buybacks ? quantity.format(buybacks.size) : "—"}</dd></div>
+    </dl>
+  ));
+}
+
+// A monthly candle can contain several transfers. Keep one target per candle
+// and give close targets space on narrow screens without moving their anchors.
+function paymentMarkers(candles, payments, step, width, ms) {
+  const markers = [];
+  candles.forEach(({ time, days }, i) => {
+    const end = time + (days?.length ?? 1) * ms;
+    const rows = payments.filter((p) => p.time >= time && p.time < end);
+    if (rows.length) markers.push({ time, rows, i, x: 10 + (i + 0.5) * step });
+  });
+  if (!markers.length) return [];
+  const spacing = Math.min(width / markers.length, ...markers.slice(1).map((m, i) => m.x - markers[i].x));
+  const compact = spacing < 100;
+  const showTotals = spacing >= 200;
+  const half = compact ? 13 : showTotals ? 98 : 46;
+  const gap = Math.min(half * 2 + 4, width / markers.length);
+  let left = half;
+  return markers.map((marker, i) => {
+    const right = width - half - (markers.length - i - 1) * gap;
+    const center = Math.min(right, Math.max(left, marker.x));
+    left = center + gap;
+    return { ...marker, center, compact, showTotals };
+  });
+}
+
+function PaymentMarker({ marker, width, interval }) {
+  const { center, rows, time, compact, showTotals } = marker;
+  const tooltipId = useId();
+  const [open, setOpen] = useState(false);
+  const total = rows.reduce((sum, row) => sum + row.amount, 0);
+  const label = rows.length > 1 ? "AQAv2 payments" : "AQAv2 payment";
+  const after = showTotals && rows.length === 1 && rows[0].buybacks;
+  const left = center > 300 ? center - 300 : Math.min(width - 276, center + 24);
+  return (
+    <>
+      <button type="button" className="af-payment-marker" style={{ left: center }}
+        aria-label={`${label}, ${candleLabel(time, interval)}, ${formatCurrency(total, 2)}`}
+        aria-expanded={open} aria-describedby={open ? tooltipId : undefined}
+        onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}
+        onPointerEnter={() => setOpen(true)} onPointerLeave={() => setOpen(false)}
+        onClick={() => setOpen(true)} onKeyDown={(event) => { if (event.key === "Escape") setOpen(false); }}>
+        <ArrowDownToLine size={14} aria-hidden="true" />
+        {!compact && formatCompactCurrency2(total)}
+        {after && <span className="af-mint">{after.estimated && "≈"}{formatCompactCurrency2(after.usd)} buys</span>}
+      </button>
+      {open && (
+        <div role="tooltip" id={tooltipId} className="af-tooltip af-payment-tooltip" style={{ left: Math.max(0, left) }}>
+          <strong>{label}</strong>
+          <PaymentDetails payments={rows} />
+          <p>All fund buys{rows.some((row) => row.buybacks?.estimated) && " · ≈ UTC daily estimate"}</p>
+        </div>
+      )}
+    </>
+  );
+}
+
 // Label the biggest buckets first. Keep the amounts below nearby wicks and
 // far enough apart to read. The bars and crosshair cover every interval.
 function buyLabels(points, step, plotWidth) {
@@ -61,7 +130,7 @@ function priceGrid(min, range) {
   return Array.from({ length: Math.floor((min + range - first) / step) + 1 }, (_, i) => first + i * step);
 }
 
-function Plot({ candles, interval, bid, selected, onSelect, showBuys }) {
+function Plot({ candles, interval, bid, selected, onSelect, showBuys, payments }) {
   const container = useRef(null);
   const [{ width, height }, setSize] = useState({ width: 0, height: 0 });
   const [hover, setHover] = useState(null);
@@ -76,11 +145,13 @@ function Plot({ candles, interval, bid, selected, onSelect, showBuys }) {
   const volume = Math.round(height * 0.16);
   const bottom = base - (showBuys ? volume + 46 : 15);
   const step = (right - 10) / candles.length;
+  const markers = paymentMarkers(candles, payments, step, width, FUND_INTERVALS[interval].ms);
+  const top = markers.length ? 46 : 16;
   const body = Math.min(28, step * 0.62);
   const min = Math.min(...candles.map((c) => c.low), bid?.price ?? Infinity);
   const max = Math.max(...candles.map((c) => c.high), bid?.price ?? -Infinity);
   const range = max - min || 0.1;
-  const y = (price) => bottom - (price - min) / range * (bottom - 16);
+  const y = (price) => bottom - (price - min) / range * (bottom - top);
   const points = candles.map((candle, i) => ({
     ...candle, x: 10 + (i + 0.5) * step, bottom: y(candle.low),
   }));
@@ -123,6 +194,12 @@ function Plot({ candles, interval, bid, selected, onSelect, showBuys }) {
             </g>
           )}
           <text x={width - 10} y={height - 6} textAnchor="end">UTC</text>
+          {markers.map(({ x, center, compact, time, i }) => (
+            <g key={time} className="af-payment-guide" pointerEvents="none">
+              <path d={`M${compact ? center : x},26 L${x},39 V${base}`} />
+              <circle cx={x} cy={y(points[i].high) - 6} r={3} />
+            </g>
+          ))}
           {points.map((p) => {
             const color = p.close >= p.open ? up : down;
             const bar = p.usd > 0 ? Math.max(2, volume * p.usd / maxBuy) : 0;
@@ -147,7 +224,7 @@ function Plot({ candles, interval, bid, selected, onSelect, showBuys }) {
                   }
                 }}>
                 {tick && <>
-                  <line y2={base} className="af-grid" />
+                  {!markers.some((marker) => marker.time === p.time) && <line y2={base} className="af-grid" />}
                   <text y={height - 6} textAnchor={p.x < 22 ? "start" : "middle"}>
                     {interval === "All" ? month.format(p.time) : p.time % 86_400_000 === 0 ? day.format(p.time) : clock.format(p.time)}
                   </text>
@@ -187,11 +264,14 @@ function Plot({ candles, interval, bid, selected, onSelect, showBuys }) {
         </svg>
       )}
       {active && <CandleDetail candle={active} interval={interval} left={active.x + 235 < width ? active.x + 14 : Math.max(0, active.x - 230)} />}
+      {width > 100 && markers.map((marker) => (
+        <PaymentMarker key={marker.time} marker={marker} width={width} interval={interval} />
+      ))}
     </div>
   );
 }
 
-export default function FundBuysChart({ candles, interval, loading, onIntervalChange, bid, selected, onSelect, children }) {
+export default function FundBuysChart({ candles, interval, loading, onIntervalChange, bid, selected, onSelect, payments, showPayments, children }) {
   const panel = useRef(null);
   const [expanded, setExpanded] = useState(false);
   const [showBuys, setShowBuys] = useState(true);
@@ -231,7 +311,8 @@ export default function FundBuysChart({ candles, interval, loading, onIntervalCh
         </div>
       </header>
       {candles.length > 0 ? (
-        <Plot candles={candles} interval={interval} bid={showBid ? bid : null} selected={selected} onSelect={onSelect} showBuys={showBuys} />
+        <Plot candles={candles} interval={interval} bid={showBid ? bid : null} selected={selected} onSelect={onSelect}
+          showBuys={showBuys} payments={payments} />
       ) : <div className="af-plot" role="status">{loading ? "Loading HYPE/USDC…" : "Spot candles unavailable."}</div>}
       <footer>
         <button type="button" aria-pressed={showBuys} onClick={() => setShowBuys(!showBuys)}>
@@ -243,6 +324,12 @@ export default function FundBuysChart({ candles, interval, loading, onIntervalCh
         </button>}
         {children}
       </footer>
+      {showPayments && payments.length > 0 && (
+        <div className="af-payment-history">
+          <p>Includes all fund buys from each payment until the next one or the latest update. ≈ indicates estimates from UTC daily totals.</p>
+          <PaymentDetails payments={payments.slice().reverse()} />
+        </div>
+      )}
       {(interval === "All" || interval === "30D") && (
         <p className="af-source">
           {interval === "All"

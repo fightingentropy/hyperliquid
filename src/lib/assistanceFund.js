@@ -29,6 +29,40 @@ export function summarizeBuys(history, start = history?.asOf - DAY) {
   return totalBuys(history.buys.filter((buy) => buy.time >= start));
 }
 
+// AQAv2 transfers settle just after UTC midnight. Outside fill coverage, use
+// daily totals only for boundaries in that first second, never a partial day.
+function paymentWindow(start, end, history, days) {
+  if (end == null && !history) return null;
+  const since = history?.since ?? Infinity;
+  const boundary = (time) => time >= since ? time : time % DAY < 1000 ? time - time % DAY : null;
+  let from = boundary(start);
+  const to = end == null ? history.asOf + 1 : boundary(end);
+  if (from == null || to == null || from >= to) return null;
+
+  const rows = [];
+  while (from < to && from < since) {
+    const day = days.get(from);
+    if (!day || from + DAY > to) return null;
+    rows.push(day);
+    from += DAY;
+  }
+  const estimated = rows.length > 0;
+  if (from < to) {
+    if (to > history.asOf + 1) return null;
+    rows.push(...history.buys.filter((buy) => buy.time >= from && buy.time < to));
+  }
+  const totals = totalBuys(rows);
+  return totals && { ...totals, estimated };
+}
+
+export function paymentBuybacks(payments, history, archive) {
+  const days = new Map(archive?.map((row) => [row.time, row]));
+  return (payments ?? []).map((payment, index) => {
+    const until = payments[index + 1]?.time;
+    return { ...payment, until, buybacks: paymentWindow(payment.time, until, history, days) };
+  });
+}
+
 // Prefer fills for entire covered candles and use the archive for older days.
 // A partially covered day must never have its fills added to a daily total.
 export function attachFundBuys(candles, history, ms, archive) {

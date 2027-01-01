@@ -1,14 +1,14 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
-  ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, CircleDollarSign,
+  ArrowDownLeft, ArrowDownToLine, ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight, CircleDollarSign,
   Crosshair, Layers, RefreshCw, Wallet, X,
 } from "lucide-react";
 import { createFundBuysLoader, fetchFundDay, fetchFundHistory, HISTORY_MS, HYPE_SPOT } from "../api/fundBuys";
 import { fetchCandles, fetchOpenOrders, fetchSpotClearinghouseState, fetchUsdcPayments } from "../api/hyperliquid";
 import FundBuysChart from "../components/FundBuysChart";
 import { usePollingResource } from "../hooks/usePollingResource";
-import { attachFundBuys, DAY, FUND_INTERVALS, monthlyFundBuys, summarizeBuys, totalBuys } from "../lib/assistanceFund";
+import { attachFundBuys, DAY, FUND_INTERVALS, monthlyFundBuys, paymentBuybacks, summarizeBuys, totalBuys } from "../lib/assistanceFund";
 import { cx } from "../lib/cx";
 import { formatCompactCurrency2, formatCount, formatCurrency, formatPrice, shortAddress } from "../lib/formatters";
 import { ASSISTANCE_FUND } from "../lib/usdcRevenue";
@@ -78,8 +78,7 @@ function FundSummary({ totals, period, wallet }) {
   );
 }
 
-function FundWallet({ wallet, bid, payment, history }) {
-  const since = payment && summarizeBuys(history, payment.time);
+function FundWallet({ wallet, bid, payment }) {
   return (
     <section className="af-panel af-wallet">
       <header>
@@ -103,7 +102,10 @@ function FundWallet({ wallet, bid, payment, history }) {
           <dd>{formatCurrency(payment?.amount, 2)}</dd>
         </div>
         {payment && <div><dt>Received</dt><dd>{date.format(payment.time)}, {time.format(payment.time)} UTC</dd></div>}
-        {since && <div><dt>Buybacks since payment</dt><dd className="af-mint">{formatCurrency(since.usd, 2)}</dd></div>}
+        {payment?.buybacks && <div>
+          <dt>Buybacks since payment</dt>
+          <dd className="af-mint">{payment.buybacks.estimated && "≈"}{formatCurrency(payment.buybacks.usd, 2)}</dd>
+        </div>}
       </dl>
     </section>
   );
@@ -190,19 +192,23 @@ function RecentBuys({ fills, candles, interval, selected, clear, loading }) {
 export default function AssistanceFundPage() {
   const [interval, setCandleInterval] = useState("1h");
   const [focusTime, setFocusTime] = useState(null);
+  const [showPayments, setShowPayments] = useState(false);
   const [loadBuys] = useState(createFundBuysLoader);
   const { ms } = FUND_INTERVALS[interval];
   const extended = ms === DAY;
   const fills = usePollingResource(loadBuys, [], poll);
-  const archive = usePollingResource(fetchFundHistory, [], {
-    ...poll, enabled: extended, cacheKey: "fund:history", staleTimeMs: poll.intervalMs,
-  });
   const prices = usePollingResource(() => loadCandles(interval), [interval], poll);
   const wallet = usePollingResource(loadWallet, [], poll);
   const bid = usePollingResource(loadBid, [], poll);
   const payments = usePollingResource(fetchUsdcPayments, [], {
     ...poll, staleTimeMs: 60_000, cacheKey: "usdc:payments",
   });
+  const archive = usePollingResource(fetchFundHistory, [], {
+    ...poll, enabled: extended || showPayments || payments.data?.at(-1)?.time < fills.data?.since,
+    cacheKey: "fund:history", staleTimeMs: poll.intervalMs,
+  });
+  const transfers = useMemo(() => paymentBuybacks(payments.data, fills.data, archive.data),
+    [payments.data, fills.data, archive.data]);
   const candles = useMemo(() => {
     const series = attachFundBuys(prices.data ?? [], fills.data, ms, archive.data);
     return interval === "All" ? monthlyFundBuys(series) : series;
@@ -223,9 +229,12 @@ export default function AssistanceFundPage() {
         <p role="status">Some daily buy totals are missing. Totals for incomplete periods are unavailable.</p>
       )}
       <FundSummary totals={totals} period={interval === "All" ? "All-time" : extended ? "30d" : "24h"} wallet={wallet.data} />
-      <FundBuysChart candles={candles} interval={interval} loading={prices.isLoading}
+      <FundBuysChart candles={candles} interval={interval} loading={prices.isLoading} payments={transfers} showPayments={showPayments}
         onIntervalChange={(value) => { setCandleInterval(value); setFocusTime(null); }}
         bid={bid.data} selected={selected} onSelect={setFocusTime}>
+        {transfers.length > 0 && <button type="button" aria-expanded={showPayments} onClick={() => setShowPayments(!showPayments)}>
+          <ArrowDownToLine className="af-blue" size={15} /> AQAv2 payments <ChevronDown size={14} />
+        </button>}
         <div className="af-status">
           <span className={cx(fills.data && !failed.length && "is-live")} title="Refreshes every 10 minutes">
             {failed.length ? "Delayed" : fills.data ? "Updated" : "Loading"}
@@ -240,7 +249,7 @@ export default function AssistanceFundPage() {
       <div className="af-detail">
         <RecentBuys key={`${interval}-${focusTime}`} fills={fills} candles={candles} interval={interval}
           selected={selected} clear={() => setFocusTime(null)} loading={prices.isLoading || fills.isLoading || archive.isLoading} />
-        <FundWallet wallet={wallet.data} bid={bid} payment={payments.data?.at(-1)} history={fills.data} />
+        <FundWallet wallet={wallet.data} bid={bid} payment={transfers.at(-1)} />
       </div>
     </div>
   );

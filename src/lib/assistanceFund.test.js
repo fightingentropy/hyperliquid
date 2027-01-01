@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { attachFundBuys, DAY, monthlyFundBuys, summarizeBuys, totalBuys } from "./assistanceFund";
+import { attachFundBuys, DAY, monthlyFundBuys, paymentBuybacks, summarizeBuys, totalBuys } from "./assistanceFund";
 
 const hour = 3_600_000;
 const history = {
@@ -16,6 +16,34 @@ it("uses a rolling day and a size-weighted price, and can start at a payment", (
   expect(summarizeBuys(history, 0).usd).toBe(310);
   expect(summarizeBuys(history, 3 * hour)).toEqual({ usd: 0, size: 0, average: null });
   expect(summarizeBuys(history, -1)).toBeNull();
+});
+
+it("splits buybacks at each transfer, including a fill exactly at the next payment only once", () => {
+  const payments = [hour, 2 * hour, 3 * hour].map((time) => ({ time, amount: 10 }));
+  const periods = paymentBuybacks(payments, history);
+  expect(periods).toMatchObject([
+    { until: 2 * hour, buybacks: { usd: 80, size: 1, estimated: false } },
+    { until: 3 * hour, buybacks: { usd: 180, size: 3, estimated: false } },
+    { until: undefined, buybacks: { usd: 0, size: 0, estimated: false } },
+  ]);
+});
+
+it("combines whole UTC days with exact recent fills without counting the overlapping day twice", () => {
+  const payments = [89, DAY + 13, 3 * DAY + 11].map((time) => ({ time, amount: 10 }));
+  const archive = [0, DAY, 2 * DAY].map((time) => ({ time, usd: 50, size: 1 }));
+  const fills = {
+    since: DAY + hour, asOf: 3 * DAY + hour,
+    buys: [DAY + hour, 2 * DAY, 3 * DAY, 3 * DAY + 12].map((time) => ({ time, usd: 120, size: 2 })),
+  };
+  expect(paymentBuybacks(payments, fills, archive).map((p) => p.buybacks)).toMatchObject([
+    { usd: 50, size: 1, estimated: true },
+    { usd: 290, size: 5, estimated: true },
+    { usd: 120, size: 2, estimated: false },
+  ]);
+  expect(paymentBuybacks(payments, null, archive)[0].buybacks.usd).toBe(50);
+  expect(paymentBuybacks(payments, null, archive).at(-1).buybacks).toBeNull();
+  expect(paymentBuybacks(payments, fills, archive.slice(2))[1].buybacks).toBeNull();
+  expect(paymentBuybacks([{ time: hour }], fills, archive)[0].buybacks).toBeNull();
 });
 
 it("matches fills to UTC candles and distinguishes missing coverage from no buying", () => {

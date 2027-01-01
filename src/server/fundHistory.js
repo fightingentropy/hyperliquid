@@ -48,7 +48,9 @@ export async function handleFundHistoryRequest(request) {
   }
   try {
     const upstream = await fetch(OVERVIEW_URL, {
-      redirect: "error",
+      // With our Workers compatibility date only "manual" can reject
+      // redirects without following them. The ok check below excludes 3xx.
+      redirect: "manual",
       signal: AbortSignal.timeout(10_000),
       cf: { cacheEverything: true, cacheTtlByStatus: { "200-299": CACHE_SECONDS, "300-599": -1 } },
     });

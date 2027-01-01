@@ -35,6 +35,7 @@ it("preserves gaps and genuine zero days, excluding the incomplete day even acro
   ]);
   const [url, init] = mock.mock.calls[0];
   expect(url).toBe("https://api.strata-terminal.com/api/buybacks/overview");
+  expect(init.redirect).toBe("manual");
   expect(init.headers).toBeUndefined();
   expect(await (await handleFundHistoryRequest(request("HEAD"))).text()).toBe("");
   expect((await handleFundHistoryRequest(request("POST"))).status).toBe(405);

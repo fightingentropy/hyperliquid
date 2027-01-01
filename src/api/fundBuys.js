@@ -37,6 +37,18 @@ export async function fetchFundDay(day) {
   return Math.abs(size - day.size) < 0.001 && Math.abs(usd - day.usd) < 0.01 ? buys : null;
 }
 
+async function fetchFundGap(startTime, endTime) {
+  const fills = await fetchAllUserFills({
+    user: ASSISTANCE_FUND,
+    startTime,
+    // The exchange retains 10k fills. Allow overlap between 2k pages.
+    maxPages: 5,
+    fetchPage: (params) => fetchUserFillsByTime({ ...params, endTime }),
+  });
+  // A capped or stalled response must not leave a hole in the history.
+  return fills.some((fill) => Number(fill.time) === endTime) ? fills : null;
+}
+
 export function createFundBuysLoader() {
   let snapshot = null;
 
@@ -66,25 +78,32 @@ export function createFundBuysLoader() {
       }
     }
 
+    let gapEnd = previous?.gapEnd;
     if (!fills) {
-      const recent = await fetchRecentUserFills({ user: ASSISTANCE_FUND, startTime });
+      // Use the latest page as an anchor. The fund's trading pace can change
+      // sharply after a payment, so don't extrapolate it across the week.
+      const recent = await fetchRecentUserFills({ user: ASSISTANCE_FUND, startTime, maxPages: 1 });
       fills = recent.fills;
-      since = recent.fillsFrom ?? startTime;
+      gapEnd = recent.fillsFrom;
+      since = gapEnd ?? startTime;
     }
 
-    // The weekly request budget can leave us with less than a day. Fill just
-    // that gap, retrying on later polls until we reach the inclusive boundary.
     const dayStart = asOf - DAY;
-    if (since > dayStart) {
-      const earlier = await fetchAllUserFills({
-        user: ASSISTANCE_FUND,
-        startTime: dayStart,
-        maxPages: 4, // Up to 10,000 retained fills including the latest 2,000.
-        fetchPage: (params) => fetchUserFillsByTime({ ...params, endTime: since }),
-      });
-      if (earlier.some((fill) => Number(fill.time) === since)) {
+    if (gapEnd != null && gapEnd > startTime) {
+      // A fill before the week confirms the exchange still retains all seven
+      // days. Otherwise report coverage only from the first retained fill.
+      const earlier = await fetchFundGap(startTime - DAY, gapEnd).catch(() => null);
+      if (earlier) {
         fills = earlier.concat(fills);
-        since = dayStart;
+        since = Math.max(startTime, Math.min(since, Number(earlier[0].time)));
+        gapEnd = null;
+      } else if (since > dayStart) {
+        // Keep the summary available and retry the week on the next poll.
+        const day = await fetchFundGap(dayStart, since);
+        if (day) {
+          fills = day.concat(fills);
+          since = dayStart;
+        }
       }
     }
 
@@ -94,7 +113,7 @@ export function createFundBuysLoader() {
     }
     const buys = [...buysById.values()].sort((a, b) => b.time - a.time);
     const result = { buys, since, asOf };
-    if (!snapshot || asOf >= snapshot.asOf) snapshot = result;
+    if (!snapshot || asOf >= snapshot.asOf) snapshot = { ...result, gapEnd };
     return result;
   };
 }

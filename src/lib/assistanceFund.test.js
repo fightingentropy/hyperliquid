@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { attachFundBuys, DAY, monthlyFundBuys, paymentBuybacks, summarizeBuys, totalBuys } from "./assistanceFund";
+import { attachFundBuys, DAY, estimatePaymentBalance, monthlyFundBuys, paymentBuybacks, summarizeBuys, totalBuys } from "./assistanceFund";
 
 const hour = 3_600_000;
 const history = {
@@ -26,6 +26,31 @@ it("splits buybacks at each transfer, including a fill exactly at the next payme
     { until: 3 * hour, buybacks: { usd: 180, size: 3, estimated: false } },
     { until: undefined, buybacks: { usd: 0, size: 0, estimated: false } },
   ]);
+});
+
+it("estimates time left using only buys since receipt, including idle hours", () => {
+  const fills = { ...history, asOf: 5 * hour };
+  const [payment] = paymentBuybacks([{ time: hour, amount: 650 }], fills);
+  expect(estimatePaymentBalance(payment, fills)).toEqual({
+    remaining: 390, windowMs: 4 * hour, hourlyRate: 65, hoursLeft: 6,
+  });
+  const [next] = paymentBuybacks([{ time: 3 * hour, amount: 650 }], fills);
+  expect(estimatePaymentBalance(next, fills)).toMatchObject({ remaining: 650, hourlyRate: 0, hoursLeft: null });
+  expect(estimatePaymentBalance({ ...payment, amount: 250 }, fills)).toMatchObject({ remaining: 0, hoursLeft: 0 });
+});
+
+it("uses all post-payment buys for the balance and only the last 24h for older payment rates", () => {
+  const [payment] = paymentBuybacks([{ time: 0, amount: 440 }], history);
+  const estimate = estimatePaymentBalance(payment, history);
+  expect(estimate.remaining).toBe(130);
+  expect(estimate.windowMs).toBe(DAY);
+  expect(estimate.hourlyRate).toBeCloseTo(260 / 24);
+  expect(estimate.hoursLeft).toBeCloseTo(12);
+  const idle = { ...history, asOf: 27 * hour };
+  expect(estimatePaymentBalance(payment, idle)).toMatchObject({ remaining: 130, hourlyRate: 0, hoursLeft: null });
+  expect(estimatePaymentBalance(payment, { ...history, since: 2 * hour })).toMatchObject({ hourlyRate: null, hoursLeft: null });
+  expect(estimatePaymentBalance({ ...payment, buybacks: null }, history)).toBeNull();
+  expect(estimatePaymentBalance(undefined, history)).toBeNull();
 });
 
 it("combines whole UTC days with exact recent fills without counting the overlapping day twice", () => {

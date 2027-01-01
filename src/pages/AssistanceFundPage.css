@@ -177,6 +177,22 @@
 .af-wallet h2 svg { color: var(--muted-foreground); }
 .af-wallet a { gap: .2rem; }
 .af-wallet dt a { font-size: inherit; }
+.af-wallet .af-remaining { position: relative; padding-bottom: .8rem; }
+.af-remaining progress {
+  position: absolute;
+  inset: auto 0 0;
+  width: 100%;
+  height: .3rem;
+  appearance: none;
+  border: 0;
+  border-radius: 1rem;
+  overflow: hidden;
+  background: var(--border);
+}
+.af-remaining progress::-webkit-progress-bar { background: var(--border); }
+.af-remaining progress::-webkit-progress-value { background: var(--af-payment); }
+.af-remaining progress::-moz-progress-bar { background: var(--af-payment); }
+.af-wallet p { padding: 0 1.25rem 1rem; font-size: .75rem; color: var(--muted-foreground); }
 .af-trades header { flex-wrap: wrap; }
 .af-trades table { width: 100%; text-align: right; white-space: nowrap; font-size: .84rem; }
 .af-trades :is(th, td) { border-top: 1px solid var(--border); padding: .65rem .5rem; }
@@ -202,7 +218,7 @@
 }
 @container (max-width: 700px) {
   .af-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .af-panel header, .af-chart footer, .af-wallet dl { padding-inline: .85rem; }
+  .af-panel header, .af-chart footer, .af-wallet dl, .af-wallet p { padding-inline: .85rem; }
   .af-chart header { gap: .7rem; }
   .af-chart footer { gap: .25rem 1rem; }
   .af-chart footer button { font-size: .75rem; }

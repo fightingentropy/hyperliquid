@@ -46,6 +46,9 @@ it("drills into a candle, excludes reserved USDC and keeps buys through a failed
     expect([...host.querySelectorAll(".af-summary dd")].map((cell) => cell.textContent))
       .toEqual(["$250", "5.00", "$50.00", "$801"]);
     expect(host.querySelector(".af-wallet").textContent).toContain("Buybacks since payment$150.00");
+    expect(host.querySelector(".af-remaining").textContent).toBe("Est. remaining (70%)$350.00");
+    expect(host.querySelector(".af-wallet").textContent).toContain("Avg. buy rate since payment$75/hr");
+    expect(host.querySelector("#af-payment-estimate").textContent).toBe("≈$350.00 left · ≈4.7h");
     // Only the two transfers in the first candle share its marker. Selecting
     // the marker doesn't filter the trade list or merge their buyback totals.
     expect(host.querySelectorAll(".af-payment-marker")).toHaveLength(1);
@@ -72,11 +75,14 @@ it("drills into a candle, excludes reserved USDC and keeps buys through a failed
     await act(async () => vi.advanceTimersByTimeAsync(1));
     expect(host.querySelector('[role="alert"]').textContent).toContain("buys");
     expect(host.querySelector("tbody").textContent).toContain("$150.00");
+    expect(host.querySelector("#af-payment-estimate").textContent).toBe("≈$350.00 left · ≈4.7h");
     responses.userFillsByTime = [{ ...fill, tid: 3, time: start + 2 * hour }];
     await act(async () => vi.advanceTimersByTimeAsync(600_000));
     expect(host.querySelector('[role="alert"]')).toBeNull();
     expect(host.querySelector(".af-summary dd").textContent).toBe("$350");
     expect(host.querySelector(".af-payment-history dl").textContent).toContain("USDC spent$250.00");
+    expect(host.querySelector("#af-payment-estimate").textContent).toBe("≈$250.00 left · ≈2.3h");
+    expect(host.querySelector(".af-remaining progress").position).toBe(0.5);
     await act(async () => host.querySelector(".af-clear").click());
     expect(host.querySelectorAll("tbody tr")).toHaveLength(3);
   } finally {

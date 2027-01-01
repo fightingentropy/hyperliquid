@@ -8,9 +8,11 @@ import { createFundBuysLoader, fetchFundDay, fetchFundHistory, HISTORY_MS, HYPE_
 import { fetchCandles, fetchOpenOrders, fetchSpotClearinghouseState, fetchUsdcPayments } from "../api/hyperliquid";
 import FundBuysChart from "../components/FundBuysChart";
 import { usePollingResource } from "../hooks/usePollingResource";
-import { attachFundBuys, DAY, FUND_INTERVALS, monthlyFundBuys, paymentBuybacks, summarizeBuys, totalBuys } from "../lib/assistanceFund";
+import {
+  attachFundBuys, DAY, estimatePaymentBalance, FUND_INTERVALS, monthlyFundBuys, paymentBuybacks, summarizeBuys, totalBuys,
+} from "../lib/assistanceFund";
 import { cx } from "../lib/cx";
-import { formatCompactCurrency2, formatCount, formatCurrency, formatPrice, shortAddress } from "../lib/formatters";
+import { formatCompactCurrency2, formatCount, formatCurrency, formatPercent, formatPrice, shortAddress } from "../lib/formatters";
 import { ASSISTANCE_FUND } from "../lib/usdcRevenue";
 import "./AssistanceFundPage.css";
 
@@ -78,7 +80,15 @@ function FundSummary({ totals, period, wallet }) {
   );
 }
 
-function FundWallet({ wallet, bid, payment }) {
+function timeLeft(hours) {
+  if (hours == null) return "—";
+  if (hours === 0) return "0h";
+  if (hours < 1 / 60) return "<1m";
+  if (hours < 1) return `≈${Math.round(hours * 60)}m`;
+  return `≈${Math.round(hours * 10) / 10}h`;
+}
+
+function FundWallet({ wallet, bid, payment, estimate }) {
   return (
     <section className="af-panel af-wallet">
       <header>
@@ -106,7 +116,25 @@ function FundWallet({ wallet, bid, payment }) {
           <dt>Buybacks since payment</dt>
           <dd className="af-mint">{payment.buybacks.estimated && "≈"}{formatCurrency(payment.buybacks.usd, 2)}</dd>
         </div>}
+        {estimate && <>
+          <div className="af-remaining">
+            <dt>Est. remaining ({formatPercent(estimate.remaining / payment.amount * 100, 1)})</dt>
+            <dd className="af-blue">
+              {formatCurrency(estimate.remaining, 2)}
+              <progress value={estimate.remaining} max={payment.amount} aria-label="Estimated share of payment left" />
+            </dd>
+          </div>
+          <div>
+            <dt>{estimate.windowMs === DAY ? "24h avg. buy rate" : "Avg. buy rate since payment"}</dt>
+            <dd>{estimate.hourlyRate == null ? "—" : `${formatCurrency(estimate.hourlyRate)}/hr`}</dd>
+          </div>
+          <div>
+            <dt>Est. time left</dt>
+            <dd>{estimate.remaining > 0 && estimate.hourlyRate === 0 ? "No recent buys" : timeLeft(estimate.hoursLeft)}</dd>
+          </div>
+        </>}
       </dl>
+      {estimate && <p>Assumes the fund spends this payment first and keeps buying HYPE at the same rate.</p>}
     </section>
   );
 }
@@ -209,6 +237,8 @@ export default function AssistanceFundPage() {
   });
   const transfers = useMemo(() => paymentBuybacks(payments.data, fills.data, archive.data),
     [payments.data, fills.data, archive.data]);
+  const latest = transfers.at(-1);
+  const estimate = estimatePaymentBalance(latest, fills.data);
   const candles = useMemo(() => {
     const series = attachFundBuys(prices.data ?? [], fills.data, ms, archive.data);
     return interval === "All" ? monthlyFundBuys(series) : series;
@@ -232,8 +262,15 @@ export default function AssistanceFundPage() {
       <FundBuysChart candles={candles} interval={interval} loading={prices.isLoading} payments={transfers} showPayments={showPayments}
         onIntervalChange={(value) => { setCandleInterval(value); setFocusTime(null); }}
         bid={bid.data} selected={selected} onSelect={setFocusTime}>
-        {transfers.length > 0 && <button type="button" aria-expanded={showPayments} onClick={() => setShowPayments(!showPayments)}>
-          <ArrowDownToLine className="af-blue" size={15} /> AQAv2 payments <ChevronDown size={14} />
+        {transfers.length > 0 && <button type="button" aria-label="AQAv2 payments" aria-expanded={showPayments}
+          aria-describedby={estimate ? "af-payment-estimate" : undefined}
+          onClick={() => setShowPayments(!showPayments)}>
+          <ArrowDownToLine className="af-blue" size={15} /> AQAv2 payments
+          {estimate && <span id="af-payment-estimate" className="af-blue">
+            ≈{formatCompactCurrency2(estimate.remaining)} left
+            {estimate.hoursLeft > 0 && ` · ${timeLeft(estimate.hoursLeft)}`}
+          </span>}
+          <ChevronDown size={14} />
         </button>}
         <div className="af-status">
           <span className={cx(fills.data && !failed.length && "is-live")} title="Refreshes every 10 minutes">
@@ -249,7 +286,7 @@ export default function AssistanceFundPage() {
       <div className="af-detail">
         <RecentBuys key={`${interval}-${focusTime}`} fills={fills} candles={candles} interval={interval}
           selected={selected} clear={() => setFocusTime(null)} loading={prices.isLoading || fills.isLoading || archive.isLoading} />
-        <FundWallet wallet={wallet.data} bid={bid} payment={transfers.at(-1)} />
+        <FundWallet wallet={wallet.data} bid={bid} payment={latest} estimate={estimate} />
       </div>
     </div>
   );

@@ -63,6 +63,19 @@ export function paymentBuybacks(payments, history, archive) {
   });
 }
 
+// USDC is pooled. Estimate the unspent amount by counting every HYPE buy
+// against the latest transfer first, without adding subsequent deposits.
+export function estimatePaymentBalance(payment, history) {
+  if (!payment?.buybacks || payment.until != null || !history || payment.time > history.asOf) return null;
+
+  const remaining = Math.max(0, payment.amount - payment.buybacks.usd);
+  const windowMs = Math.min(DAY, history.asOf - payment.time);
+  const recent = windowMs === DAY ? summarizeBuys(history) : payment.buybacks;
+  const hourlyRate = recent && windowMs > 0 ? recent.usd * HOUR / windowMs : null;
+  const hoursLeft = remaining === 0 ? 0 : hourlyRate > 0 ? remaining / hourlyRate : null;
+  return { remaining, windowMs, hourlyRate, hoursLeft };
+}
+
 // Prefer fills for entire covered candles and use the archive for older days.
 // A partially covered day must never have its fills added to a daily total.
 export function attachFundBuys(candles, history, ms, archive) {

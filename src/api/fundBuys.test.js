@@ -1,16 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DAY, summarizeBuys } from "../lib/assistanceFund";
 import { ASSISTANCE_FUND } from "../lib/usdcRevenue";
 import { createFundBuysLoader, fetchFundDay } from "./fundBuys";
 import { fetchRecentUserFills, fetchUserFillsByTime } from "./hyperliquid";
 
-vi.mock("./hyperliquid", () => ({
-  USER_FILLS_PAGE_SIZE: 2000,
+vi.mock("./hyperliquid", async (importOriginal) => ({
+  ...await importOriginal(),
   fetchRecentUserFills: vi.fn(),
   fetchUserFillsByTime: vi.fn(),
 }));
 
 const now = Date.UTC(2027, 0, 1);
-const week = 7 * 86_400_000;
+const week = 7 * DAY;
 const fill = { coin: "@107", side: "B", tid: "1", time: now, px: "70.25", sz: "2", hash: "0xabc" };
 
 describe("Assistance Fund buys", () => {
@@ -67,29 +68,66 @@ describe("Assistance Fund buys", () => {
     expect(result.since).toBe(now + 20_000 - week);
   });
 
-  it("keeps partial coverage and the last successful poll through a failed refresh", async () => {
+  it("backfills just the missing part of a busy day and counts the overlapping buy once", async () => {
     const load = createFundBuysLoader();
-    fetchRecentUserFills.mockResolvedValueOnce({ fills: [fill], fillsFrom: now - 1_000 });
+    const oldest = { ...fill, tid: 2, time: now - 8 * 3_600_000 };
+    fetchRecentUserFills.mockResolvedValueOnce({ fills: [oldest, fill], fillsFrom: oldest.time });
+    fetchUserFillsByTime.mockResolvedValueOnce([{ ...fill, tid: 3, time: now - DAY }, oldest]);
+    const result = await load();
+    expect(fetchUserFillsByTime).toHaveBeenCalledWith({
+      user: ASSISTANCE_FUND, startTime: now - DAY, endTime: oldest.time,
+    });
+    expect(result.since).toBe(now - DAY);
+    expect(result.buys.map((buy) => buy.tid)).toEqual([1, 2, 3]);
+    expect(summarizeBuys(result)).toEqual({ usd: 421.5, size: 6, average: 70.25 });
+
+    vi.advanceTimersByTime(600_000);
+    fetchUserFillsByTime.mockResolvedValueOnce([fill]);
+    expect(summarizeBuys(await load()).usd).toBe(281);
+    expect(fetchUserFillsByTime).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps 24h totals unavailable if the older pages never reach the latest trades", async () => {
+    fetchRecentUserFills.mockResolvedValueOnce({ fills: [fill], fillsFrom: now });
+    const page = Array.from({ length: 2000 }, (_, i) => ({ ...fill, tid: i + 2, time: now - DAY + i }));
+    fetchUserFillsByTime.mockResolvedValue(page);
+    const result = await createFundBuysLoader()();
+    expect(fetchUserFillsByTime).toHaveBeenCalledTimes(2);
+    expect(result.buys).toHaveLength(1);
+    expect(result.since).toBe(now);
+    expect(summarizeBuys(result)).toBeNull();
+  });
+
+  it("retries a partial day from the last successful poll after a failed refresh", async () => {
+    const load = createFundBuysLoader();
+    const oldest = { ...fill, time: now - 1_000 };
+    fetchRecentUserFills.mockResolvedValueOnce({ fills: [oldest], fillsFrom: oldest.time });
+    fetchUserFillsByTime.mockResolvedValueOnce([]);
     const initial = await load();
+    expect(summarizeBuys(initial)).toBeNull();
     vi.advanceTimersByTime(20_000);
-    fetchUserFillsByTime.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce([]);
+    fetchUserFillsByTime.mockRejectedValueOnce(new Error("offline"));
     await expect(load()).rejects.toThrow("offline");
     vi.advanceTimersByTime(20_000);
-    expect(await load()).toEqual({ buys: initial.buys, since: now - 1_000, asOf: now + 40_000 });
-    expect(fetchUserFillsByTime.mock.lastCall[0].startTime).toBe(now - 60_000);
+    fetchUserFillsByTime.mockResolvedValueOnce([]).mockResolvedValueOnce([oldest]);
+    const result = await load();
+    expect(fetchUserFillsByTime).toHaveBeenCalledWith({
+      user: ASSISTANCE_FUND, startTime: now - 60_000, endTime: now + 40_000,
+    });
+    expect(result).toEqual({ buys: initial.buys, since: now + 40_000 - DAY, asOf: now + 40_000 });
   });
 
   it("reloads history after a full incremental page or a long pause", async () => {
     const load = createFundBuysLoader();
     await load();
     vi.advanceTimersByTime(20_000);
-    fetchUserFillsByTime.mockResolvedValueOnce(Array(2000).fill(fill));
+    fetchUserFillsByTime.mockResolvedValueOnce(Array(2000).fill(fill)).mockResolvedValueOnce([]);
     fetchRecentUserFills.mockResolvedValueOnce({ fills: [fill], fillsFrom: now });
     expect((await load()).since).toBe(now);
     vi.advanceTimersByTime(3_600_000);
     expect((await load()).since).toBe(Date.now() - week);
     expect(fetchRecentUserFills).toHaveBeenCalledTimes(3);
-    expect(fetchUserFillsByTime).toHaveBeenCalledTimes(1);
+    expect(fetchUserFillsByTime).toHaveBeenCalledTimes(2);
   });
 
   it("only drills into old days when HYPE/USDC fills match both archived amounts", async () => {

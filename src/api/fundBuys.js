@@ -1,6 +1,6 @@
 import { ASSISTANCE_FUND } from "../lib/usdcRevenue";
 import { DAY, totalBuys } from "../lib/assistanceFund";
-import { fetchRecentUserFills, fetchUserFillsByTime, USER_FILLS_PAGE_SIZE } from "./hyperliquid";
+import { fetchAllUserFills, fetchRecentUserFills, fetchUserFillsByTime, USER_FILLS_PAGE_SIZE } from "./hyperliquid";
 import { requestJson } from "./request";
 
 export const HYPE_SPOT = "@107";
@@ -70,6 +70,22 @@ export function createFundBuysLoader() {
       const recent = await fetchRecentUserFills({ user: ASSISTANCE_FUND, startTime });
       fills = recent.fills;
       since = recent.fillsFrom ?? startTime;
+    }
+
+    // The weekly request budget can leave us with less than a day. Fill just
+    // that gap, retrying on later polls until we reach the inclusive boundary.
+    const dayStart = asOf - DAY;
+    if (since > dayStart) {
+      const earlier = await fetchAllUserFills({
+        user: ASSISTANCE_FUND,
+        startTime: dayStart,
+        maxPages: 4, // Up to 10,000 retained fills including the latest 2,000.
+        fetchPage: (params) => fetchUserFillsByTime({ ...params, endTime: since }),
+      });
+      if (earlier.some((fill) => Number(fill.time) === since)) {
+        fills = earlier.concat(fills);
+        since = dayStart;
+      }
     }
 
     for (const fill of fills) {

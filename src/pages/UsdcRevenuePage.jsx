@@ -1,7 +1,7 @@
 import { ChevronDown, ChevronRight, ExternalLink, RefreshCw } from "lucide-react";
 import { useMemo, useState } from "react";
 import { fetchProtocolRevenue } from "../api/defillama";
-import { fetchUsdcInterestHistory, fetchUserNonFundingLedgerUpdates } from "../api/hyperliquid";
+import { fetchUsdcInterestHistory, fetchUsdcPayments } from "../api/hyperliquid";
 import ButtonGroup from "../components/ButtonGroup";
 import UsdcRevenueChart from "../components/UsdcRevenueChart";
 import { usePollingResource } from "../hooks/usePollingResource";
@@ -10,10 +10,8 @@ import { formatCompactCurrency2, formatCurrency } from "../lib/formatters";
 import {
   buildUsdcRevenue,
   parseUsdcInterest,
-  parseUsdcPayments,
   summarizeRevenueMix,
   USDC_INTEREST_ACCOUNT,
-  USDC_INTEREST_START,
 } from "../lib/usdcRevenue";
 
 const RULES = "https://hyperliquid.gitbook.io/hyperliquid-docs/hypercore/aligned-quote-assets";
@@ -36,14 +34,6 @@ const sources = [
 
 async function fetchInterest() {
   return parseUsdcInterest(await fetchUsdcInterestHistory());
-}
-
-async function fetchPayments() {
-  const ledger = await fetchUserNonFundingLedgerUpdates({
-    user: USDC_INTEREST_ACCOUNT,
-    startTime: USDC_INTEREST_START,
-  });
-  return parseUsdcPayments(ledger);
 }
 
 function SourceLink({ href, children }) {
@@ -239,7 +229,7 @@ function Payments({ periods }) {
 
 export default function UsdcRevenuePage() {
   const interest = usePollingResource(fetchInterest, [], { ...poll, cacheKey: "usdc:interest" });
-  const payments = usePollingResource(fetchPayments, [], { ...poll, cacheKey: "usdc:payments" });
+  const payments = usePollingResource(fetchUsdcPayments, [], { ...poll, cacheKey: "usdc:payments" });
   const protocol = usePollingResource(fetchProtocolRevenue, [], { ...poll, cacheKey: "usdc:protocol" });
   const revenue = useMemo(() => buildUsdcRevenue(interest.data, payments.data), [interest.data, payments.data]);
   const resources = [[interest, "interest history"], [payments, "payments"], [protocol, "protocol revenue"]];

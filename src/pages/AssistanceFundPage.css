@@ -1,0 +1,195 @@
+.af-page {
+  --af-mint: #087762;
+  --af-up: #159579;
+  --af-down: #df5265;
+  --af-bid: #b26506;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  font-variant-numeric: tabular-nums;
+  container-type: inline-size;
+}
+
+:root[data-theme="dark"] .af-page {
+  --af-mint: #75ecd0;
+  --af-up: #43ceaa;
+  --af-down: #f16b7c;
+  --af-bid: #f0b25a;
+}
+
+.af-page :is(button, header, h2, a),
+.af-summary dt, .af-pair, .af-pager, .af-intervals, .af-status, .af-chart footer {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+}
+
+.af-page :is(button, a) {
+  color: var(--muted-foreground);
+  font-size: .8rem;
+  cursor: pointer;
+}
+.af-page :is(button:enabled, a):hover { color: var(--foreground); }
+.af-page button:disabled { opacity: .45; cursor: default; }
+.af-page [role="alert"], .af-page p[role="status"] { font-size: .875rem; color: var(--muted-foreground); }
+.af-mobile-title { display: none; }
+.af-panel {
+  min-width: 0;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: .375rem;
+}
+.af-panel header { min-height: 3.75rem; padding: .75rem 1.25rem; justify-content: space-between; }
+.af-panel h2 { font-size: 1.025rem; font-weight: 500; }
+.af-mint, .af-summary > div:first-child dd { color: var(--af-mint); }
+
+.af-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; }
+.af-summary > div { padding: 1rem 1.25rem; }
+.af-summary dt { color: var(--muted-foreground); font-size: .82rem; }
+.af-summary dd { margin-top: .42rem; font-size: clamp(1.35rem, 2.5cqw, 1.7rem); letter-spacing: -.025em; line-height: 1.25; }
+.af-summary > div:first-child svg { color: var(--af-mint); }
+
+.af-chart { display: flex; flex-direction: column; }
+.af-chart header { min-height: 4.2rem; flex-wrap: wrap; }
+.af-pair { gap: .65rem; font-size: .85rem; }
+.af-pair .qf-position-token { width: 2rem; height: 2rem; padding: .3rem; background: #0d2524; }
+.af-pair h2 { font-size: 1.1rem; }
+.af-pair h2 + span { border-radius: 3px; background: var(--muted); color: var(--muted-foreground); padding: .125rem .4rem; font-size: .72rem; }
+.af-pair strong { margin-left: .375rem; font-size: 1.05rem; font-weight: 400; }
+.af-intervals { gap: .2rem; }
+.af-intervals button { justify-content: center; min-width: 2.5rem; height: 2rem; border-radius: 4px; }
+.af-intervals .af-history-start { margin-left: .75rem; position: relative; }
+.af-intervals .af-history-start::before {
+  content: "";
+  position: absolute;
+  left: -.5rem;
+  height: 1rem;
+  border-left: 1px solid var(--border);
+}
+.af-intervals [aria-pressed="true"] { color: var(--foreground); background: var(--muted); }
+.af-intervals button:last-child:not([aria-pressed]) { margin-left: .4rem; min-width: 2rem; }
+.af-chart footer { padding: .65rem 1.25rem; flex-wrap: wrap; gap: .4rem 1.5rem; border-top: 1px solid var(--border); }
+.af-chart footer button { min-height: 1.875rem; }
+.af-chart footer [aria-pressed="false"] { opacity: .52; text-decoration: line-through; }
+.af-chart footer i { width: 1rem; border-top: 2px dashed var(--af-bid); }
+.af-chart footer strong { color: var(--af-bid); font-weight: 400; }
+.af-source { padding: 0 1.25rem 1rem; font-size: .75rem; color: var(--muted-foreground); }
+.af-source a { display: inline; color: var(--foreground); font-size: inherit; text-decoration: underline; }
+.af-status { margin-left: auto; color: var(--muted-foreground); font-size: .75rem; }
+.af-status button { padding: .375rem; }
+.af-status span.is-live { color: var(--af-mint); }
+.af-status span.is-live::before {
+  content: "";
+  display: inline-block;
+  vertical-align: .12rem;
+  margin-right: .4rem;
+  width: .4rem;
+  height: .4rem;
+  background: currentColor;
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 9%, transparent);
+}
+
+.af-plot {
+  display: grid;
+  place-items: center;
+  margin: 0 .75rem .875rem;
+  position: relative;
+  height: clamp(22rem, 46vh, 34rem);
+  color: var(--muted-foreground);
+  font-size: .875rem;
+  user-select: none;
+}
+.af-chart:fullscreen .af-plot { flex: 1; min-height: 0; }
+.af-plot svg { position: absolute; overflow: hidden; cursor: crosshair; }
+.af-plot text { font-size: 11px; fill: currentColor; }
+.af-plot .af-grid { stroke: var(--border); }
+.af-plot .af-price-tag { fill: #091712; font-weight: 500; font-size: 12px; }
+.af-bid-line { stroke: var(--af-bid); stroke-dasharray: 6 5; }
+.af-bid-tag { color: var(--af-bid); }
+.af-bid-tag rect { fill: var(--card); stroke: currentColor; }
+.af-marker { color: var(--af-mint); cursor: pointer; }
+.af-marker rect { fill: #12342f; stroke: #368b77; }
+.af-marker line { stroke: currentColor; }
+.af-marker circle { fill: currentColor; }
+.af-marker text { fill: #9df7e2; font-weight: 500; }
+.af-tooltip {
+  position: absolute;
+  pointer-events: none;
+  top: 1rem;
+  background: var(--popover);
+  color: var(--foreground);
+  border-radius: .375rem;
+  border: 1px solid var(--border);
+  box-shadow: 0 6px 20px #0002;
+  padding: .875rem;
+  font-size: .75rem;
+  width: 13.5rem;
+}
+.af-tooltip dl { margin-top: .5rem; }
+.af-tooltip div, .af-wallet dl > div { display: flex; justify-content: space-between; gap: .5rem; }
+.af-tooltip dt, .af-tooltip p, .af-wallet dt { color: var(--muted-foreground); }
+.af-tooltip p { margin-top: .5rem; }
+
+.af-detail { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(22rem, 1fr); align-items: start; gap: 1rem; }
+.af-wallet dl { display: grid; gap: 1rem; border-top: 1px solid var(--border); padding: 1.25rem; font-size: .85rem; }
+.af-wallet dd { text-align: right; }
+.af-wallet h2 svg { color: var(--muted-foreground); }
+.af-wallet a { gap: .2rem; }
+.af-wallet dt a { font-size: inherit; }
+.af-trades header { flex-wrap: wrap; }
+.af-trades table { width: 100%; text-align: right; white-space: nowrap; font-size: .84rem; }
+.af-trades :is(th, td) { border-top: 1px solid var(--border); padding: .65rem .5rem; }
+.af-trades :is(th, td):first-child { text-align: left; padding-left: 1.25rem; }
+.af-trades :is(th, td):last-child { padding-right: 1.25rem; width: 2rem; }
+.af-trades td span { color: var(--muted-foreground); margin-right: .35rem; }
+.af-trades th { font-size: .75rem; color: var(--muted-foreground); font-weight: 400; }
+.af-trades tbody tr:hover { background: color-mix(in srgb, var(--muted) 55%, transparent); }
+.af-trades p { padding: 1.25rem; }
+.af-pager { color: var(--muted-foreground); font-size: .75rem; gap: .3rem; }
+.af-pager span { margin-right: .4rem; }
+.af-pager button { justify-content: center; width: 1.75rem; height: 1.75rem; border: 1px solid var(--border); border-radius: .25rem; }
+.af-trades .af-clear { color: var(--af-mint); }
+
+@media (max-width: 1024px) {
+  .af-mobile-title { display: block; font-size: 1.25rem; }
+}
+@container (max-width: 890px) {
+  .af-detail { grid-template-columns: minmax(0, 1fr); }
+  .af-summary { gap: .625rem; }
+  .af-summary > div { padding: .9rem; }
+  .af-summary dt { font-size: .76rem; }
+}
+@container (max-width: 700px) {
+  .af-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .af-panel header, .af-chart footer, .af-wallet dl { padding-inline: .85rem; }
+  .af-chart header { gap: .7rem; }
+  .af-chart footer { gap: .25rem 1rem; }
+  .af-chart footer button { font-size: .75rem; }
+  .af-trades .af-clear { order: 1; flex-basis: 100%; }
+  .af-trades :is(th, td) { padding: .6rem .2rem; font-size: .75rem; }
+  .af-trades :is(th, td):first-child { padding-left: .8rem; }
+  .af-trades :is(th, td):last-child { width: 1.6rem; padding-right: .6rem; }
+}
+@container (max-width: 500px) {
+  .af-pair { gap: .4rem; font-size: .75rem; }
+  .af-pair h2, .af-pair strong { font-size: .94rem; }
+  .af-pair .qf-position-token { width: 1.6rem; height: 1.6rem; }
+  .af-intervals { width: 100%; }
+  .af-intervals button { flex: 1; min-width: 0; }
+  .af-source { padding: .25rem .85rem .85rem; }
+  .af-plot { margin-inline: .25rem; height: 21rem; }
+  .af-chart footer { padding-block: .35rem; gap: .15rem .8rem; }
+  .af-chart footer button, .af-status { gap: .25rem; font-size: .7rem; }
+  .af-chart footer i { width: .6rem; }
+  .af-status button { padding: .25rem; }
+  .af-wallet dl { font-size: .78rem; }
+  .af-trades td span { display: block; font-size: .65rem; }
+  .af-summary > div { padding: .8rem; }
+  .af-summary dt { font-size: .72rem; gap: .3rem; }
+  .af-summary dd { font-size: 1.25rem; }
+}
+@container (max-width: 340px) {
+  .af-summary dt svg, .af-pair h2 + span { display: none; }
+  .af-trades :is(th, td) { font-size: .7rem; }
+}

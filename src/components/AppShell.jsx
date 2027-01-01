@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   Activity,
   BookOpen,
+  ChartCandlestick,
   Check,
   ChevronDown,
   CircleDollarSign,
@@ -104,6 +105,12 @@ const NAV_SECTIONS = [
         subtitle: "HYPE leaving staking",
       },
       {
+        label: "Assistance Fund",
+        path: "/assistance-fund",
+        icon: ChartCandlestick,
+        subtitle: "HYPE buybacks and limit bids",
+      },
+      {
         label: "USDC Revenue",
         path: "/usdc-revenue",
         icon: CircleDollarSign,
@@ -172,6 +179,7 @@ function resolvePageHeader(pathname) {
     { pattern: "/market-flow", title: "Market Flow" },
     { pattern: "/liquidations", title: "Liquidations" },
     { pattern: "/unstaking", title: "Unstaking Queue" },
+    { pattern: "/assistance-fund", title: "Assistance Fund" },
     { pattern: "/usdc-revenue", title: "USDC Revenue" },
     { pattern: "/relative-strength", title: "Relative Strength" },
     { pattern: "/watch", title: "Watchlist" },

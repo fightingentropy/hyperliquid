@@ -2,7 +2,7 @@
 // The first active UTC snapshot is Aug 27. Days 1–30 pay on day 38 (Oct 3).
 export const USDC_INTEREST_START = Date.UTC(2026, 7, 27);
 export const USDC_INTEREST_ACCOUNT = "0x5000000000000000000000000000000000000000";
-const ASSISTANCE_FUND = "0xfefefefefefefefefefefefefefefefefefefefe";
+export const ASSISTANCE_FUND = "0xfefefefefefefefefefefefefefefefefefefefe";
 const DAY = 86_400_000;
 const PERIOD = 30 * DAY;
 const DUE_OFFSET = PERIOD - DAY + 8 * DAY;

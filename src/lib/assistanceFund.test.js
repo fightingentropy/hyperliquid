@@ -1,0 +1,56 @@
+import { expect, it } from "vitest";
+import { attachFundBuys, DAY, monthlyFundBuys, summarizeBuys, totalBuys } from "./assistanceFund";
+
+const hour = 3_600_000;
+const history = {
+  since: 0, asOf: 25 * hour,
+  buys: [
+    { time: 2 * hour, usd: 180, size: 3 },
+    { time: hour, usd: 80, size: 1 },
+    { time: hour - 1, usd: 50, size: 1 },
+  ],
+};
+
+it("uses a rolling day and a size-weighted price, and can start at a payment", () => {
+  expect(summarizeBuys(history)).toEqual({ usd: 260, size: 4, average: 65 });
+  expect(summarizeBuys(history, 0).usd).toBe(310);
+  expect(summarizeBuys(history, 3 * hour)).toEqual({ usd: 0, size: 0, average: null });
+  expect(summarizeBuys(history, -1)).toBeNull();
+});
+
+it("matches fills to UTC candles and distinguishes missing coverage from no buying", () => {
+  const candles = [0, hour, 2 * hour, 3 * hour, 26 * hour].map((time) => ({ time }));
+  const series = attachFundBuys(candles, { ...history, since: 1 }, hour);
+  expect(series.map(({ usd }) => usd)).toEqual([null, 80, 180, 0, null]);
+  expect(attachFundBuys(candles, null, hour).every(({ usd }) => usd === null)).toBe(true);
+});
+
+it("uses a whole archived day across the fill cutoff and counts the open day only once", () => {
+  const start = Date.UTC(2026, 5, 23);
+  const archive = [0, 1, 2].map((i) => ({ time: start + i * DAY, size: 3, usd: 150 }));
+  const candles = archive.map(({ time }) => ({ time }));
+  const series = attachFundBuys(candles, {
+    since: start + DAY + hour, asOf: start + 2 * DAY + hour,
+    buys: [{ time: start + 2 * DAY, size: 2, usd: 120 }, { time: start + DAY + hour, size: 1, usd: 50 }],
+  }, DAY, archive);
+  expect(series[0].estimated).toBe(true);
+  expect(series[1]).toMatchObject({ estimated: false, buys: null, usd: 150 });
+  expect(series[2].buys).toHaveLength(1);
+  expect(totalBuys(series)).toEqual({ size: 8, usd: 420, average: 52.5 });
+});
+
+it("keeps calendar months aligned with OHLC, including leap days and unavailable amounts", () => {
+  const start = Date.UTC(2024, 1, 28);
+  const rows = [
+    { time: start, open: 5, low: 3, high: 8, close: 4, size: 2, usd: 8, estimated: true },
+    { time: start + DAY, open: 4, low: 4, high: 9, close: 7, size: 1, usd: 7 },
+    { time: start + 2 * DAY, open: 7, low: 6, high: 8, close: 6, size: null, usd: null },
+  ];
+  const months = monthlyFundBuys(rows);
+  expect(months).toMatchObject([
+    { time: Date.UTC(2024, 1), open: 5, low: 3, high: 9, close: 7, size: 3, usd: 15, estimated: true },
+    { time: Date.UTC(2024, 2), size: null, usd: null },
+  ]);
+  expect(months[0].days).toHaveLength(2);
+  expect(totalBuys(months)).toBeNull();
+});

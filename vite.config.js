@@ -5,6 +5,7 @@ import { parseEnv } from "node:util";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { handleEquityResearchRequest } from "./src/server/equityResearchService.js";
+import { handleFundHistoryRequest } from "./src/server/fundHistory.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -343,6 +344,15 @@ function readNodeRequestBody(req, maxBytes = 4096) {
   });
 }
 
+function configureFundHistory(server) {
+  server.middlewares.use(async (req, res, next) => {
+    if (req.url?.split("?", 1)[0] !== "/api/fund-history") return next();
+    const response = await handleFundHistoryRequest(req);
+    res.writeHead(response.status, Object.fromEntries(response.headers));
+    res.end(await response.text());
+  });
+}
+
 function liquidationApiDevPlugin() {
   return {
     name: "liquidation-api-dev",
@@ -427,7 +437,13 @@ function researchApiDevPlugin() {
 }
 
 export default defineConfig({
-  plugins: [react(), researchApiDevPlugin(), liquidationApiDevPlugin(), qwantifyAssetProxyPlugin()],
+  plugins: [
+    react(),
+    { name: "fund-history", configureServer: configureFundHistory, configurePreviewServer: configureFundHistory },
+    researchApiDevPlugin(),
+    liquidationApiDevPlugin(),
+    qwantifyAssetProxyPlugin(),
+  ],
   server: {
     host: "127.0.0.1",
     port: 4173,

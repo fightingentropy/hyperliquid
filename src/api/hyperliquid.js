@@ -2,6 +2,7 @@ import { runWithConcurrency } from "../lib/async";
 import { selectTwapMarketSources } from "../lib/hypurrscan";
 import { getChartLookbackHours } from "../lib/marketFlow";
 import { isRelativeStrengthAutoExcluded } from "../lib/relativeStrength";
+import { parseUsdcPayments, USDC_INTEREST_ACCOUNT, USDC_INTEREST_START } from "../lib/usdcRevenue";
 import { requestJson } from "./request";
 
 const HYPERLIQUID_INFO_URL = "https://api.hyperliquid.xyz/info";
@@ -95,20 +96,20 @@ function hasStrengthHistory(points) {
   return points.length >= 4 && points[0].closePrice > 0;
 }
 
+export async function fetchCandles({ coin, interval, startTime }, options = {}) {
+  return requestHyperliquidInfo({
+    type: "candleSnapshot",
+    req: { coin, interval, startTime },
+  }, { cacheTtlMs: LIVE_CACHE_TTL_MS, ...options });
+}
+
 export async function fetchHourlyCandles({
   coin,
   chartWindow,
   startTime = hourlyStartTime(chartWindow),
   retryMissing = false,
 }) {
-  const payload = await requestHyperliquidInfo({
-    type: "candleSnapshot",
-    req: {
-      coin,
-      interval: "1h",
-      startTime,
-    },
-  }, {
+  const payload = await fetchCandles({ coin, interval: "1h", startTime }, {
     cacheTtlMs: CHART_CACHE_TTL_MS,
     // Other charts may legitimately use short series. An explicit strength
     // retry needs a fresh response for those tickers, including HTTP 200s.
@@ -484,7 +485,7 @@ export async function fetchUserFillsByTime({ user, startTime = 0, endTime, aggre
   }, { cacheTtlMs: LIVE_CACHE_TTL_MS });
 }
 
-const USER_FILLS_PAGE_SIZE = 2000;
+export const USER_FILLS_PAGE_SIZE = 2000;
 const USER_FILLS_MAX_PAGES = 10;
 
 // Hyperliquid serves at most ~2000 fills per `userFillsByTime` request
@@ -741,6 +742,14 @@ export async function fetchUserNonFundingLedgerUpdates({ user, startTime, endTim
 // HyperCore token index 0 is USDC. The history includes inactive trial days.
 export async function fetchUsdcInterestHistory() {
   return requestHyperliquidInfo({ type: "aqav2InterestHistory", token: 0 });
+}
+
+export async function fetchUsdcPayments() {
+  const ledger = await fetchUserNonFundingLedgerUpdates({
+    user: USDC_INTEREST_ACCOUNT,
+    startTime: USDC_INTEREST_START,
+  });
+  return parseUsdcPayments(ledger);
 }
 
 function parseWatchMarket(universe, assetCtxs, { dex = "", marketType = "crypto" } = {}) {

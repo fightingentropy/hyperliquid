@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatWalletList, selectWallets } from "./build-wallet-list.mjs";
+import { formatWalletList, selectWallets } from "./build-wallet-list.ts";
 
 const address = (n) => `0x${n.toString(16).padStart(40, "0")}`;
 

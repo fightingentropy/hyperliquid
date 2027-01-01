@@ -12,20 +12,20 @@ messages up to `ad7a724` quote it. Don't compare those figures with these.
 ## Run it
 
 ```sh
-npm run perf                                   # build this source, measure every scenario
-npm run perf -- --only load,idle-unstaking     # some scenarios
-npm run perf -- --vs OLD_BUILD                 # compare a saved build (before) with this source (after)
-npm run perf -- shots --vs OLD_BUILD           # compare screenshots of both, pixel by pixel
-npm run perf -- open --only idle-unstaking     # hold one page open and print Chrome's process id
+bun run perf                                   # build this source, measure every scenario
+bun run perf --only load,idle-unstaking     # some scenarios
+bun run perf --vs OLD_BUILD                 # compare a saved build (before) with this source (after)
+bun run perf shots --vs OLD_BUILD           # compare screenshots of both, pixel by pixel
+bun run perf open --only idle-unstaking     # hold one page open and print Chrome's process id
 ```
 
-To save a build to compare with, run `npm run build -- --outDir OLD_BUILD` and
+To save a build to compare with, run `bun run build --outDir OLD_BUILD` and
 copy `_headers` into that folder.
 
 `-n 3` is enough for a quick look. The benchmark needs Google Chrome and the
-project's own `npm install`, nothing else. It serves the production build on
+project's own `bun install --frozen-lockfile`, nothing else. It serves the production build on
 localhost the way Cloudflare Pages does (Brotli, ETags, `_headers`), answers
-every API from made-up data in `scripts/perf/fixtures.mjs`, and blocks every
+every API from made-up data in `scripts/perf/fixtures.ts`, and blocks every
 other host. No real market, wallet or account is contacted.
 
 The sizes of the made-up answers are assumptions, not recordings: 230 perps,

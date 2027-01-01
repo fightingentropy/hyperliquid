@@ -7,6 +7,7 @@ import { getLoadedCount, subscribeToLoads } from "../lib/lazyPage";
 // That wait only applies to React's own retry, so this re-renders the boundary
 // with a normal update when a chunk arrives.
 export default function PromptSuspense({ fallback, children }) {
+  "use no memo"; // Each load must retry Suspense even when its props are unchanged.
   useSyncExternalStore(subscribeToLoads, getLoadedCount, getLoadedCount);
   return <Suspense fallback={fallback}>{children}</Suspense>;
 }

@@ -6,7 +6,7 @@ const inputArgument = process.argv[2];
 const outputArgument = process.argv[3];
 
 if (!inputArgument || inputArgument.startsWith("-")) {
-  console.error("Usage: npm run research:validate -- <point-in-time-input.json> [report.json]");
+  console.error("Usage: bun run research:validate -- <point-in-time-input.json> [report.json]");
   process.exitCode = 2;
 } else {
   try {

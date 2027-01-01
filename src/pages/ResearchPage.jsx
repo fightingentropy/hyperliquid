@@ -439,7 +439,7 @@ function ResearchError({ error, onRetry }) {
         <h3>{isSetup ? "Connect EODHD to Cloudflare" : "The analysis could not run"}</h3>
         <p>{error.message}</p>
         {isSetup ? (
-          <code>npx wrangler pages secret put EODHD_API_TOKEN --project-name=hl-stats</code>
+          <code>bunx --bun wrangler pages secret put EODHD_API_TOKEN --project-name=hl-stats</code>
         ) : null}
         <button type="button" onClick={onRetry}>
           <RefreshCw aria-hidden="true" />

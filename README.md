@@ -19,11 +19,11 @@ investment advice.
 
 ## Run locally
 
-Use a current release of Node.js 22 and npm. From the root of this repo, run
+Use Bun 1.4.3. From the root of this repo, run
 
 ```sh
-npm ci
-npm run dev
+bun install --frozen-lockfile
+bun run dev
 ```
 
 Open [127.0.0.1:4173](http://127.0.0.1:4173/). Market Flow and Explorer use
@@ -34,4 +34,4 @@ Two pages need extra setup.
 - [Liquidation map](docs/liquidations.md) reads from a Cloudflare D1 database that a scheduled Worker fills. The Vite server alone won't have that data.
 - [Equity research](docs/research.md) compares a stock with SPY. It needs an EODHD token.
 
-Run `npm test` for the tests or `npm run check` for the full CI checks.
+Run `bun run test` for the tests or `bun run check` for the full local checks.

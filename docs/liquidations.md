@@ -7,7 +7,7 @@ site mostly goes through Qwantify.
 
 ## What the chart covers
 
-The [list builder](../scripts/liquidations/build-wallet-list.mjs) selects
+The [list builder](../scripts/liquidations/build-wallet-list.ts) selects
 accounts from the public leaderboard with at least $1 million in account
 value and some trading volume in the preceding week. It sorts them by account
 value and saves the [addresses](../workers/liq-sweeper/src/wallets.json).
@@ -62,8 +62,8 @@ Vite shows a setup message because it has no D1 binding. Use the Pages
 runtime to test the API against local D1.
 
 ```sh
-npx wrangler d1 migrations apply RESEARCH_CONTROL_DB --local
-npm run pages:dev
+bun run wrangler d1 migrations apply RESEARCH_CONTROL_DB --local
+bun run pages:dev
 ```
 
 This starts the site with the local database. It doesn't run the scheduled
@@ -81,26 +81,26 @@ Apply the [migrations](../migrations) to the remote database first. Choose a
 Workers plan that allows 176 outbound requests per run plus retries and D1 calls.
 
 ```sh
-npx wrangler d1 migrations apply RESEARCH_CONTROL_DB --remote
-npm run liq:dry-run
-npm run liq:deploy
+bun run wrangler d1 migrations apply RESEARCH_CONTROL_DB --remote
+bun run liq:dry-run
+bun run liq:deploy
 ```
 
 The dry run builds the Worker without uploading it. The last command deploys
 it. On my Pages project, pushing to `main` deploys the site. For a manual
-deploy, `npm run pages:build` writes to `.cloudflare/pages`, and
-`npm run pages:deploy` builds and publishes.
+deploy, `bun run pages:build` writes to `.cloudflare/pages`, and
+`bun run pages:deploy` builds and publishes.
 
 ## Refresh the wallet list
 
 ```sh
-npm run liq:wallets
+bun run liq:wallets
 git diff --stat workers/liq-sweeper/src/wallets.json
-npm run liq:deploy
+bun run liq:deploy
 ```
 
 The first command downloads the leaderboard. If you have a local copy, use
-`npm run liq:wallets -- --input leaderboard.json` instead. The Worker picks up
+`bun run liq:wallets --input leaderboard.json` instead. The Worker picks up
 the new list when you redeploy and resumes at the cursor stored in D1.
 It records the list's selection date and discards rows for removed wallets.
 Retained positions still count toward coverage by wallet address. Wallets

@@ -438,7 +438,7 @@ function researchApiDevPlugin() {
 
 export default defineConfig({
   plugins: [
-    react(),
+    react({ compiler: { target: '19' } }),
     { name: "fund-history", configureServer: configureFundHistory, configurePreviewServer: configureFundHistory },
     researchApiDevPlugin(),
     liquidationApiDevPlugin(),

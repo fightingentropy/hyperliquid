@@ -1,15 +1,15 @@
 // Serves a built dashboard on localhost the way Cloudflare Pages does, with
-// every API answered from ./fixtures.mjs. Nothing external is ever contacted:
+// every API answered from ./fixtures.ts. Nothing external is ever contacted:
 // a small script in the page redirects API calls here, and the Content-Security-Policy
 // blocks the rest (such as remote coin icons, which fall back to a badge).
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { createServer } from "node:http";
+import { createServer, type IncomingMessage } from "node:http";
 import { dirname, extname, join, normalize, resolve } from "node:path";
 import { brotliCompressSync, constants } from "node:zlib";
-import { START, answer } from "./fixtures.mjs";
+import { START, answer, type InfoRequest } from "./fixtures.ts";
 
-const TYPES = {
+const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".json": "application/json",
   ".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp", ".woff2": "font/woff2", ".ico": "image/x-icon",
 };
@@ -36,41 +36,41 @@ const PAGE_SETUP = `<script>(() => {
   };
 })()</script>`;
 
-const brotli = (body, quality) => brotliCompressSync(body, { params: { [constants.BROTLI_PARAM_QUALITY]: quality } });
+const brotli = (body: string | Buffer, quality: number) => brotliCompressSync(body, { params: { [constants.BROTLI_PARAM_QUALITY]: quality } });
 
 // The subset of the Pages `_headers` format this project uses: a path pattern
 // with an optional `*`, then indented "Name: value" lines.
-function readHeaderRules(root) {
+function readHeaderRules(root: string) {
   const file = join(root, "_headers");
-  const rules = [];
+  const rules: { pattern: RegExp; headers: Record<string, string> }[] = [];
   for (const line of existsSync(file) ? readFileSync(file, "utf8").split("\n") : []) {
     if (/^\S/.test(line) && !line.startsWith("#")) {
       const pattern = line.trim().split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*");
       rules.push({ pattern: new RegExp(`^${pattern}$`), headers: {} });
-    } else if (line.includes(":")) {
+    } else if (rules.length && line.includes(":")) {
       const at = line.indexOf(":");
-      rules.at(-1).headers[line.slice(0, at).trim().toLowerCase()] = line.slice(at + 1).trim();
+      rules[rules.length - 1].headers[line.slice(0, at).trim().toLowerCase()] = line.slice(at + 1).trim();
     }
   }
   return rules;
 }
 
-async function readBody(request) {
-  const chunks = [];
+async function readBody(request: IncomingMessage): Promise<InfoRequest | undefined> {
+  const chunks: Buffer[] = [];
   for await (const chunk of request) {
     chunks.push(chunk);
   }
   return chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : undefined;
 }
 
-export async function serve(directory, port = 0) {
+export async function serve(directory: string, port = 0) {
   const root = resolve(directory);
   const rules = readHeaderRules(root);
-  const files = new Map();
-  const answers = new Map();
-  const isFile = (file) => existsSync(file) && statSync(file).isFile();
+  const files = new Map<string, { type: string; compressed: boolean; body: Buffer; etag: string }>();
+  const answers = new Map<string, Buffer | null>();
+  const isFile = (file: string) => existsSync(file) && statSync(file).isFile();
 
-  const load = (file) => {
+  const load = (file: string) => {
     if (!files.has(file)) {
       let raw = readFileSync(file);
       const type = TYPES[extname(file)] ?? "application/octet-stream";
@@ -81,11 +81,11 @@ export async function serve(directory, port = 0) {
       const compressed = /text|javascript|json|svg/.test(type);
       files.set(file, { type, compressed, body: compressed ? brotli(raw, 5) : raw, etag: `"${createHash("sha1").update(raw).digest("hex")}"` });
     }
-    return files.get(file);
+    return files.get(file)!;
   };
 
   const server = createServer(async (request, response) => {
-    const url = new URL(request.url, "http://localhost");
+    const url = new URL(request.url ?? "/", "http://localhost");
     const stub = url.pathname.match(/^\/__stub\/(\w+)(\/.*)$/);
 
     if (stub || url.pathname.startsWith("/api/")) {
@@ -105,12 +105,12 @@ export async function serve(directory, port = 0) {
         }
         send(text);
       } else {
-        send(answers.get(key));
+        send(answers.get(key) ?? null);
       }
       return;
     }
 
-    function send(text) {
+    function send(text: Buffer | null) {
       if (text === null) {
         response.writeHead(404, { "content-type": "application/json" }).end('{"message":"no fixture"}');
       } else {
@@ -138,9 +138,11 @@ export async function serve(directory, port = 0) {
     response.end(entry.body);
   });
 
-  await new Promise((ready, fail) => server.once("error", fail).listen(port, "127.0.0.1", ready));
+  await new Promise<void>((ready, fail) => server.once("error", fail).listen(port, "127.0.0.1", ready));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("No TCP address for the benchmark server");
   return {
-    url: `http://127.0.0.1:${server.address().port}`,
+    url: `http://127.0.0.1:${address.port}`,
     close: () => {
       server.closeAllConnections();
       server.close();

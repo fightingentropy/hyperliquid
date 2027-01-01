@@ -1,0 +1,5 @@
+preload = ["./cloudflare.bun.ts"]
+
+[install]
+linker = "isolated"
+globalStore = true

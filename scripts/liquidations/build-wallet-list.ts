@@ -1,7 +1,7 @@
 // Builds workers/liq-sweeper/src/wallets.json from Hyperliquid's official leaderboard dump.
 //
-//   npm run liq:wallets
-//   npm run liq:wallets -- --input leaderboard.json   # use a local copy instead of downloading
+//   bun run liq:wallets
+//   bun run liq:wallets --input leaderboard.json   # use a local copy instead of downloading
 //
 // Keeps accounts with accountValue >= --min-account-value (default 1,000,000) that traded in the
 // last week (week vlm > 0), sorted by accountValue descending. The leaderboard is public.
@@ -18,7 +18,7 @@ const ADDRESS_PATTERN = /^0x[0-9a-f]{40}$/;
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const DEFAULT_OUTPUT_PATH = path.join(projectRoot, "workers/liq-sweeper/src/wallets.json");
 
-function weekVolume(windowPerformances) {
+function weekVolume(windowPerformances: unknown) {
   if (!Array.isArray(windowPerformances)) {
     return 0;
   }
@@ -29,8 +29,8 @@ function weekVolume(windowPerformances) {
 }
 
 // Returns lowercase addresses sorted by accountValue descending (ties by address).
-export function selectWallets(rows, { minAccountValue = DEFAULT_MIN_ACCOUNT_VALUE } = {}) {
-  const accountValueByAddress = new Map();
+export function selectWallets(rows: { ethAddress?: unknown; accountValue?: unknown; windowPerformances?: unknown }[], { minAccountValue = DEFAULT_MIN_ACCOUNT_VALUE } = {}) {
+  const accountValueByAddress = new Map<string, number>();
 
   for (const row of rows) {
     const address = typeof row?.ethAddress === "string" ? row.ethAddress.trim().toLowerCase() : "";
@@ -58,7 +58,7 @@ export function selectWallets(rows, { minAccountValue = DEFAULT_MIN_ACCOUNT_VALU
     .map(([address]) => address);
 }
 
-export function formatWalletList({ generatedAt, minAccountValue, addresses }) {
+export function formatWalletList({ generatedAt, minAccountValue, addresses }: { generatedAt: string; minAccountValue: number; addresses: string[] }) {
   const lines = addresses.map((address) => `    ${JSON.stringify(address)}`).join(",\n");
 
   return [
@@ -73,7 +73,7 @@ export function formatWalletList({ generatedAt, minAccountValue, addresses }) {
   ].join("\n");
 }
 
-async function loadLeaderboard(inputPath) {
+async function loadLeaderboard(inputPath?: string) {
   if (inputPath) {
     return JSON.parse(fs.readFileSync(inputPath, "utf8"));
   }

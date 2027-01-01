@@ -5,6 +5,24 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+type ExceptionDetails = { text: string; exception?: { description?: string } };
+type ProtocolEvent = { sessionId?: string } & (
+  | { method: "Network.requestWillBeSent"; params: unknown }
+  | { method: "Network.loadingFinished"; params: { encodedDataLength: number } }
+  | { method: "Runtime.exceptionThrown"; params: { exceptionDetails: ExceptionDetails } }
+);
+type Responses = {
+  "Target.createTarget": { targetId: string };
+  "Target.attachToTarget": { sessionId: string };
+  "Target.createBrowserContext": { browserContextId: string };
+  "Runtime.evaluate": { result: { value: unknown }; exceptionDetails?: ExceptionDetails };
+  "Performance.getMetrics": { metrics: { name: string; value: number }[] };
+  "SystemInfo.getProcessInfo": { processInfo: { cpuTime: number }[] };
+  "Page.captureScreenshot": { data: string };
+  "Page.getLayoutMetrics": { cssContentSize: { height: number } };
+};
+type ResponseFor<M extends string> = M extends keyof Responses ? Responses[M] : unknown;
+
 const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const FLAGS = [
   "--headless=new", "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check", "--disable-extensions",
@@ -16,7 +34,7 @@ const FLAGS = [
 
 // Collected before any page script runs. `ready` is when the scenario's main
 // content (`selector`) first appears in the document.
-const observe = (selector) => `(() => {
+const observe = (selector: string) => `(() => {
   const seen = window.__perf = { lcp: 0, cls: 0, blocking: 0, ready: 0 };
   const on = (type, handle) => new PerformanceObserver((list) => list.getEntries().forEach(handle)).observe({ type, buffered: true });
   on("largest-contentful-paint", (entry) => { seen.lcp = entry.startTime; });
@@ -28,12 +46,12 @@ const observe = (selector) => `(() => {
   watcher.observe(document, { childList: true, subtree: true });
 })()`;
 
-export const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+export const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 export async function launchChrome() {
   const profile = mkdtempSync(join(tmpdir(), "hl-perf-"));
   const process_ = spawn(CHROME, [...FLAGS, `--user-data-dir=${profile}`, "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
-  const address = await new Promise((done, fail) => {
+  const address = await new Promise<string>((done, fail) => {
     let output = "";
     const timer = setTimeout(() => fail(new Error("Chrome did not start")), 20_000);
     process_.stderr.on("data", (chunk) => {
@@ -49,15 +67,17 @@ export async function launchChrome() {
   await new Promise((done) => { socket.onopen = done; });
 
   let lastId = 0;
-  const pending = new Map();
-  const listeners = new Set();
+  const pending = new Map<number, { done: (value: unknown) => void; fail: (error: Error) => void; method: string }>();
+  const listeners = new Set<(event: ProtocolEvent) => void>();
   socket.onmessage = ({ data }) => {
     const message = JSON.parse(data);
     if (!message.id) {
       listeners.forEach((listener) => listener(message));
       return;
     }
-    const { done, fail, method } = pending.get(message.id);
+    const request = pending.get(message.id);
+    if (!request) return;
+    const { done, fail, method } = request;
     pending.delete(message.id);
     if (message.error) {
       fail(new Error(`${method}: ${message.error.message}`));
@@ -65,19 +85,19 @@ export async function launchChrome() {
       done(message.result);
     }
   };
-  const send = (method, params = {}, sessionId = undefined) =>
-    new Promise((done, fail) => {
+  const send = <M extends string>(method: M, params: object = {}, sessionId?: string) =>
+    new Promise<ResponseFor<M>>((done, fail) => {
       lastId += 1;
-      pending.set(lastId, { done, fail, method });
+      pending.set(lastId, { done: (value) => done(value as ResponseFor<M>), fail, method });
       socket.send(JSON.stringify({ id: lastId, method, params, sessionId }));
     });
 
-  async function openPage(context, { selector = "main", slow = false, mobile = false } = {}) {
+  async function openPage(context: string, { selector = "main", slow = false, mobile = false } = {}) {
     const { targetId } = await send("Target.createTarget", { url: "about:blank", browserContextId: context });
     const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
-    const call = (method, params) => send(method, params, sessionId);
-    const network = { bytes: 0, requests: 0, errors: [] };
-    const listener = ({ sessionId: from, method, params }) => {
+    const call = <M extends string>(method: M, params?: object) => send(method, params, sessionId);
+    const network = { bytes: 0, requests: 0, errors: [] as string[] };
+    const listener = ({ sessionId: from, method, params }: ProtocolEvent) => {
       if (from !== sessionId) {
         return;
       }
@@ -95,19 +115,19 @@ export async function launchChrome() {
     const screen = mobile
       ? { width: 393, height: 852, deviceScaleFactor: 3, mobile: true }
       : { width: 1440, height: 900, deviceScaleFactor: 2, mobile: false };
-    const resize = (height) => call("Emulation.setDeviceMetricsOverride", { ...screen, height });
+    const resize = (height: number) => call("Emulation.setDeviceMetricsOverride", { ...screen, height });
     await resize(screen.height);
     if (slow) {
       await call("Emulation.setCPUThrottlingRate", { rate: 4 });
       await call("Network.emulateNetworkConditions", { offline: false, latency: 150, downloadThroughput: 1.6e6 / 8, uploadThroughput: 750e3 / 8 });
     }
 
-    const evaluate = async (expression) => {
+    const evaluate = async <T = unknown>(expression: string) => {
       const { result, exceptionDetails } = await call("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
       if (exceptionDetails) {
         throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
       }
-      return result.value;
+      return result.value as T;
     };
     return {
       call,
@@ -115,8 +135,8 @@ export async function launchChrome() {
       resize,
       network,
       targetId,
-      goto: (url) => call("Page.navigate", { url }),
-      async waitFor(expression, timeout = 20_000) {
+      goto: (url: string) => call("Page.navigate", { url }),
+      async waitFor(expression: string, timeout = 20_000) {
         for (const start = Date.now(); !(await evaluate(`Boolean(${expression})`)); await sleep(25)) {
           if (Date.now() - start > timeout) {
             throw new Error(`timed out waiting for ${expression}`);
@@ -136,7 +156,7 @@ export async function launchChrome() {
     openPage,
     pid: process_.pid,
     // Every page visit gets its own browser context, so it starts with an empty cache.
-    async inContext(run) {
+    async inContext<T>(run: (context: string) => Promise<T>) {
       const { browserContextId } = await send("Target.createBrowserContext");
       try {
         return await run(browserContextId);
@@ -153,7 +173,7 @@ export async function launchChrome() {
       if (process_.exitCode === null) {
         process_.kill();
       }
-      // A helper that outlives Chrome can keep this pipe open, and node with it.
+      // A helper that outlives Chrome can keep this pipe open, and Bun with it.
       process_.stderr.destroy();
       rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     },

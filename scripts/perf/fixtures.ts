@@ -8,7 +8,7 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const FILLS_PER_PAGE = 2000;
-const FLOW_WINDOWS = { "1h": 1, "4h": 4, "24h": 24, "7d": 168, "30d": 720 };
+const FLOW_WINDOWS: Record<string, number> = { "1h": 1, "4h": 4, "24h": 24, "7d": 168, "30d": 720 };
 
 const CRYPTO = `BTC ETH SOL HYPE XRP DOGE FARTCOIN PEPE SUI ENA LINK AAVE ADA AVAX BNB LTC PENGU PNUT WIF BONK
   NEAR TAO ONDO UNI CRV TIA ARB OP APT SEI INJ JUP LDO DOT ATOM FIL XLM TRX TON BCH ZEC XMR KAS HBAR ALGO
@@ -20,7 +20,17 @@ const STOCKS = `SP500 XYZ100 NVDA TSLA GOOGL AMZN META AAPL MSFT HOOD MU HIMS LL
 const DEXES = ["", "xyz", "flx", "vntl", "hyna", "km"];
 const SPOT_TOKENS = ["USDC", "PURR", "HYPE", ...CRYPTO.filter((name) => !["HYPE", "PURR"].includes(name)), "KNTQ"];
 
-function hash(text) {
+type Random = () => number;
+export type InfoRequest = {
+  type: string;
+  dex?: string;
+  user?: string;
+  req?: { coin: string; startTime: number };
+  startTime?: number;
+  endTime?: number;
+};
+
+function hash(text: string) {
   let value = 2166136261;
   for (const char of text) {
     value = Math.imul(value ^ char.charCodeAt(0), 16777619);
@@ -29,7 +39,7 @@ function hash(text) {
 }
 
 // mulberry32, seeded by name so one fixture never shifts another.
-function random(seed) {
+function random(seed: string) {
   let state = hash(seed);
   return () => {
     state = (state + 0x6d2b79f5) | 0;
@@ -39,25 +49,25 @@ function random(seed) {
   };
 }
 
-const list = (length, make) => Array.from({ length }, (_, index) => make(index));
-const hex = (next, length) => `0x${list(length, () => Math.floor(next() * 16).toString(16)).join("")}`;
-const pick = (next, items) => items[Math.floor(next() * items.length)];
+const list = <T>(length: number, make: (index: number) => T) => Array.from({ length }, (_, index) => make(index));
+const hex = (next: Random, length: number) => `0x${list(length, () => Math.floor(next() * 16).toString(16)).join("")}`;
+const pick = <T>(next: Random, items: T[]) => items[Math.floor(next() * items.length)];
 // Heavy-tailed sizes: many small, a few very large.
-const skewed = (next, scale) => scale * Math.exp((next() - 0.5) * 6);
+const skewed = (next: Random, scale: number) => scale * Math.exp((next() - 0.5) * 6);
 
-function universe(dex) {
+function universe(dex: string) {
   if (!dex) {
     return [...CRYPTO, ...list(230 - CRYPTO.length, (index) => `AST${index}`)];
   }
   return (dex === "xyz" ? STOCKS : list(12, (index) => `MKT${index}`)).map((name) => `${dex}:${name}`);
 }
 
-function priceOf(coin) {
-  const known = { BTC: 98_000, ETH: 3_400, SOL: 190, HYPE: 32, "xyz:SP500": 6_900, "xyz:XYZ100": 25_400 };
+function priceOf(coin: string) {
+  const known: Record<string, number> = { BTC: 98_000, ETH: 3_400, SOL: 190, HYPE: 32, "xyz:SP500": 6_900, "xyz:XYZ100": 25_400 };
   return known[coin] ?? skewed(random(`price:${coin}`), 4);
 }
 
-function context(coin, rank) {
+function context(coin: string, rank: number) {
   const next = random(`context:${coin}`);
   const price = priceOf(coin);
   return {
@@ -74,7 +84,7 @@ function context(coin, rank) {
   };
 }
 
-function metaAndAssetCtxs({ dex = "" }) {
+function metaAndAssetCtxs({ dex = "" }: InfoRequest) {
   const names = universe(dex);
   return [
     { universe: names.map((name) => ({ szDecimals: 2, name, maxLeverage: 20, marginTableId: 20 })), marginTables: [] },
@@ -92,10 +102,12 @@ function spotMetaAndAssetCtxs() {
   return [
     { universe: pairs, tokens },
     pairs.map((pair, index) => ({ ...context(tokens[pair.tokens[0]].name, index + 5), coin: pair.name, circulatingSupply: "1000000" })),
-  ];
+  ] as const;
 }
 
-function candleSnapshot({ req: { coin, startTime } }) {
+function candleSnapshot({ req }: InfoRequest) {
+  if (!req) return undefined;
+  const { coin, startTime } = req;
   const next = random(`candles:${coin}`);
   const base = priceOf(coin);
   const candles = [];
@@ -108,7 +120,7 @@ function candleSnapshot({ req: { coin, startTime } }) {
   return candles;
 }
 
-function clearinghouseState({ user, dex = "" }) {
+function clearinghouseState({ user, dex = "" }: InfoRequest) {
   const next = random(`positions:${user}:${dex}`);
   const coins = universe(dex).slice(0, dex ? 5 : 30).filter(() => next() < 0.7);
   const assetPositions = coins.map((coin) => {
@@ -130,7 +142,7 @@ function clearinghouseState({ user, dex = "" }) {
   return { marginSummary: margin, crossMarginSummary: margin, withdrawable: (notional / 8).toFixed(2), assetPositions, time: START };
 }
 
-function fill(next, user, index, time) {
+function fill(next: Random, user: string, index: number, time: number) {
   const coin = CRYPTO[Math.floor(next() ** 2 * 30)];
   const price = priceOf(coin) * (0.97 + next() * 0.06);
   const closing = next() < 0.45;
@@ -143,17 +155,17 @@ function fill(next, user, index, time) {
 }
 
 // 9,000 fills spread over three weeks: a busy but not market-making wallet.
-const fillsByUser = new Map();
-function allFills(user) {
+const fillsByUser = new Map<string, ReturnType<typeof fill>[]>();
+function allFills(user = "") {
   if (!fillsByUser.has(user)) {
     const next = random(`fills:${user}`);
     const count = 9_000;
     fillsByUser.set(user, list(count, (index) => fill(next, user, index, Math.floor(START - 21 * DAY * (1 - index / count) - next() * MINUTE))).sort((a, b) => a.time - b.time));
   }
-  return fillsByUser.get(user);
+  return fillsByUser.get(user)!;
 }
 
-function portfolio({ user }) {
+function portfolio({ user }: InfoRequest) {
   const next = random(`portfolio:${user}`);
   const spans = { day: 1, week: 7, month: 30, allTime: 400 };
   return ["", "perp"].flatMap((scope) => Object.entries(spans).map(([name, days]) => {
@@ -174,9 +186,9 @@ function portfolio({ user }) {
   }));
 }
 
-const wallet = (seed) => hex(random(`wallet:${seed}`), 40);
+const wallet = (seed: string | number) => hex(random(`wallet:${seed}`), 40);
 
-const info = {
+const info: Record<string, (request: InfoRequest) => unknown> = {
   metaAndAssetCtxs,
   spotMetaAndAssetCtxs,
   candleSnapshot,
@@ -225,7 +237,7 @@ const info = {
       return { time: START - index * 3 * HOUR, hash: hex(next, 64), delta:
         kind < 0.3 ? { type: "deposit", usdc: amount }
           : kind < 0.5 ? { type: "withdraw", usdc: amount, nonce: index, fee: "1.0" }
-            : { type: "spotTransfer", token: "HYPE", amount: (amount / 32).toFixed(2), usdcValue: amount, user: kind < 0.75 ? user : wallet(index % 9), destination: kind < 0.75 ? wallet(index % 9) : user, fee: "0" } };
+            : { type: "spotTransfer", token: "HYPE", amount: (Number(amount) / 32).toFixed(2), usdcValue: amount, user: kind < 0.75 ? user : wallet(index % 9), destination: kind < 0.75 ? wallet(index % 9) : user, fee: "0" } };
     }).filter((entry) => entry.time >= startTime);
   },
   validatorSummaries: () => list(25, (index) => ({ validator: wallet(`validator:${index}`), name: `Validator ${index + 1}`, stake: 1e15, isActive: true })),
@@ -251,7 +263,7 @@ const twapFeed = (() => {
   }).sort((left, right) => right.time - left.time);
 })();
 
-function flowSummary(market, window) {
+function flowSummary(market: string | null, window: string | null) {
   const next = random(`flow:${market}`);
   const hourly = list(720, (index) => {
     const buyUsd = skewed(next, 6e6);
@@ -260,16 +272,16 @@ function flowSummary(market, window) {
   });
   const deltas = Object.fromEntries(Object.entries(FLOW_WINDOWS).map(([name, hours]) => {
     const total = { buyUsd: 0, sellUsd: 0, netUsd: 0 };
-    hourly.slice(-hours).forEach((point) => Object.keys(total).forEach((key) => { total[key] += point[key]; }));
+    hourly.slice(-hours).forEach((point) => (Object.keys(total) as (keyof typeof total)[]).forEach((key) => { total[key] += point[key]; }));
     return [name, total];
   }));
-  return { marketId: market, hourly: hourly.slice(-FLOW_WINDOWS[window]), deltas };
+  return { marketId: market, hourly: hourly.slice(-FLOW_WINDOWS[window ?? ""]), deltas };
 }
 
-function flowBatch(query) {
+function flowBatch(query: URLSearchParams) {
   const [market, chart, span, limit] = [query.get("marketId"), query.get("chartWindow"), query.get("participantsWindow"), Number(query.get("limit"))];
-  const labels = {};
-  const top = (kind, sign) => {
+  const labels: Record<string, { name: string }> = {};
+  const top = (kind: string, sign: number) => {
     const next = random(`top:${market}:${span}:${kind}`);
     const rows = list(limit, (index) => {
       const totalUsd = (4e7 / (index + 1)) * (0.8 + next() * 0.2);
@@ -285,7 +297,7 @@ function flowBatch(query) {
   return { summary: flowSummary(market, chart), topBuys: top("buyer", 1), topSells: top("seller", -1), topVolume: top("trader", 1), labels };
 }
 
-function teamMonth(id) {
+function teamMonth(id: string) {
   const next = random(`team:${id}`);
   const wallets = list(90, (index) => {
     const received = Math.floor(skewed(next, 20_000));
@@ -296,7 +308,7 @@ function teamMonth(id) {
       receivedFromHyperLabs: `${received}`, sentOutTotal: `${sent}`, sentOutUsd: `${sent * 30}`, soldToken: `${sold}`, soldUsd: "0",
       currentBalance: `${spot}`, currentStakedBalance: `${staked}`, currentTotalBalance: `${spot + staked}`, currentUsdValue: "0" };
   });
-  const sum = (key) => `${wallets.reduce((total, row) => total + Number(row[key]), 0)}`;
+  const sum = (key: keyof (typeof wallets)[number]) => `${wallets.reduce((total, row) => total + Number(row[key]), 0)}`;
   return { wallets, totals: { distributedFromHyperLabs: sum("receivedFromHyperLabs"), currentSpotBalance: sum("currentBalance"), currentStakedBalance: sum("currentStakedBalance"), sentOutTotal: sum("sentOutTotal"), sentOutUsd: sum("sentOutUsd"), soldToken: sum("soldToken") } };
 }
 
@@ -311,7 +323,7 @@ function teamOverview() {
     tokenMidPriceUsd: "32", tokenMidPriceUpdatedAt: new Date(START).toISOString(), lastSyncedAt: new Date(START).toISOString() };
 }
 
-const hypurrscan = {
+const hypurrscan: Record<string, (elapsed: number) => unknown> = {
   "/feesRecent": () => list(576, (index) => ({ time: Math.floor(START / 1000) - (575 - index) * 300, total_fees: 9e14 + index * 8e9 + (index % 7) * 1e9, total_spot_fees: 1e12 })),
   "/twap/*": (elapsed) => twapFeed.filter((entry) => entry.time <= START + elapsed),
   "/globalAliases": () => Object.fromEntries(list(3_000, (index) => [wallet(`alias:${index}`), `Alias ${index}`])),
@@ -321,17 +333,17 @@ const hypurrscan = {
   },
 };
 
-function sameOrigin(path, query) {
+function sameOrigin(path: string, query: URLSearchParams) {
   const entities = () => list(40, (index) => ({ id: `e${index}`, name: `Entity ${index}`, entityType: index % 3 ? "person" : "organization", description: `Synthetic entity number ${index}.`, twitterHandle: null, isActive: true, trackingConfig: { trackFills: index % 2 === 0 } }));
   const [, section, name, extra] = path.split("/").slice(1);
   if (path === "/api/analytics/market-flow/batch") {
     return flowBatch(query);
   }
   if (path === "/api/analytics/market-flow/summaries") {
-    return { summaries: Object.fromEntries(query.get("marketIds").split(",").map((id) => [id, flowSummary(id, query.get("window"))])) };
+    return { summaries: Object.fromEntries((query.get("marketIds")?.split(",") ?? []).map((id) => [id, flowSummary(id, query.get("window"))])) };
   }
   if (section === "liquidations" || path.startsWith("/api/liquidations/")) {
-    const coin = decodeURIComponent(path.split("/").pop());
+    const coin = decodeURIComponent(path.split("/").pop() ?? "");
     const next = random(`liquidations:${coin}`);
     const refresh = query.get("refresh");
     const drift = random(`refresh:${refresh}`);
@@ -354,7 +366,7 @@ function sameOrigin(path, query) {
     }
   }
   if (path.startsWith("/api/team-wallets/months/")) {
-    const id = path.split("/").pop();
+    const id = path.split("/").pop() ?? "";
     return { ...teamMonths().find((month) => month.id === id), ...teamMonth(id) };
   }
   if (path.endsWith("/distribution")) {
@@ -376,9 +388,9 @@ function sameOrigin(path, query) {
 // `source` is "hyperliquid", "hypurrscan" or "" for the site's own /api.
 // Returns undefined for anything without a fixture, which the server turns into
 // a 404 so a missing one is noticed.
-export function answer(source, path, query, body) {
+export function answer(source: string, path: string, query: URLSearchParams, body?: InfoRequest) {
   if (source === "hyperliquid") {
-    return info[body?.type]?.(body);
+    return body && info[body.type]?.(body);
   }
   if (source === "hypurrscan") {
     return hypurrscan[decodeURIComponent(path)]?.(Number(query.get("elapsed")) || 0);

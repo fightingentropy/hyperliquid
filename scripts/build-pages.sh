@@ -7,6 +7,6 @@ OUT_DIR="${ROOT_DIR}/.cloudflare/pages"
 rm -rf "${OUT_DIR}"
 mkdir -p "${OUT_DIR}"
 
-npm run build -- --outDir "${OUT_DIR}"
+bun run build --outDir "${OUT_DIR}"
 
 cp "${ROOT_DIR}/_headers" "${OUT_DIR}/_headers"

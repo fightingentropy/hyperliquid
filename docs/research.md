@@ -14,7 +14,7 @@ cp .dev.vars.example .dev.vars
 ```
 
 Set `EODHD_API_TOKEN` and explicitly enable `RESEARCH_ALLOW_LOCAL_DEV=true`
-in `.dev.vars`, then run `npm run dev` and open
+in `.dev.vars`, then run `bun run dev` and open
 [Research](http://127.0.0.1:4173/research). Vite reads both settings at startup.
 It accepts a local identity only for direct loopback requests to `localhost`
 or `127.0.0.1`. Keep the token out of Git.
@@ -22,8 +22,8 @@ or `127.0.0.1`. Keep the token out of Git.
 To test the Pages Function with local D1, run
 
 ```sh
-npx wrangler d1 migrations apply RESEARCH_CONTROL_DB --local
-npm run pages:dev
+bun run wrangler d1 migrations apply RESEARCH_CONTROL_DB --local
+bun run pages:dev
 ```
 
 The Pages preview uses the same local opt-in on `localhost` and `127.0.0.1`.
@@ -38,14 +38,14 @@ Cloudflare Access token before it calls EODHD. Credentials stay on the server.
    `CF_ACCESS_TEAM_DOMAIN` (for example, `https://your-team.cloudflareaccess.com`)
    and `CF_ACCESS_AUD` (the application's audience tag).
 2. Bind D1 as `RESEARCH_CONTROL_DB` and apply the [research migration](../migrations/0001_research_control.sql)
-   with `npx wrangler d1 migrations apply RESEARCH_CONTROL_DB --remote`.
+   with `bun run wrangler d1 migrations apply RESEARCH_CONTROL_DB --remote`.
 3. Store the token as a Pages secret, then deploy. My project is called
    `hl-stats`. Substitute your project name here and in the deploy script
    if you're hosting your own copy.
 
 ```sh
-npx wrangler pages secret put EODHD_API_TOKEN --project-name=hl-stats
-npm run pages:deploy
+bun run wrangler pages secret put EODHD_API_TOKEN --project-name=hl-stats
+bun run pages:deploy
 ```
 
 D1 tracks daily requests per user and IP, plus the total calls to EODHD.
@@ -64,7 +64,7 @@ stocks. It uses only observations available at each point in time and rejects
 delistings that omit the terminal return.
 
 ```sh
-npm run research:validate -- point-in-time-input.json report.json
+bun run research:validate point-in-time-input.json report.json
 ```
 
 The [test fixture](../src/lib/equityResearchWalkForward.test.js) shows the

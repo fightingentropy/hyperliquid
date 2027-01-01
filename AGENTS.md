@@ -2,5 +2,5 @@
 
 ## Local Dev
 
-- `dev`: run `npm run dev`.
+- `dev`: run `bun run dev`.
 - The local dev server listens on port 4173.

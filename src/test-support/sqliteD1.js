@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { DatabaseSync } from "node:sqlite";
+import { Database } from "bun:sqlite";
 
-// A D1Database look-alike over node:sqlite, so tests run the real migration SQL and real
+// A D1Database look-alike over bun:sqlite, so tests run the real migration SQL and real
 // statements instead of matching SQL strings. Covers only the surface the app uses:
 // prepare().bind().run/all/first and batch() (one transaction, rolled back on error).
 
@@ -44,7 +44,7 @@ class SqliteStatement {
 }
 
 export function createSqliteD1({ migrations = ["0002_liquidation_positions.sql"] } = {}) {
-  const sqlite = new DatabaseSync(":memory:");
+  const sqlite = new Database(":memory:", { strict: true });
 
   for (const file of migrations) {
     sqlite.exec(fs.readFileSync(path.join(migrationsDir, file), "utf8"));

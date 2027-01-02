@@ -7,6 +7,10 @@ import react from "@vitejs/plugin-react";
 import { handleEquityResearchRequest } from "./src/server/equityResearchService.js";
 import { handleFundHistoryRequest } from "./src/server/fundHistory.js";
 
+if (!process.versions.bun) {
+  throw new Error("Vite and Vitest require Bun in this project. Use bun run from the project root.");
+}
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const projectRoot = __dirname;

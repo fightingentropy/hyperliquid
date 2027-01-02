@@ -26,6 +26,11 @@ bun install --frozen-lockfile
 bun run dev
 ```
 
+The app and liquidation Worker both set `run.bun = true` in `bunfig.toml`.
+Use `bun run` for project commands so tools and their child processes run
+under Bun even when Node.js is installed. CI uses the official Bun container
+at the version specified in `package.json`.
+
 Open [127.0.0.1:4173](http://127.0.0.1:4173/). Market Flow and Explorer use
 the same API as Qwantify. You can try both without setting up Cloudflare.
 

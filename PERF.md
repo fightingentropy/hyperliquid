@@ -19,8 +19,8 @@ bun run perf shots --vs OLD_BUILD           # compare screenshots of both, pixel
 bun run perf open --only idle-unstaking     # hold one page open and print Chrome's process id
 ```
 
-To save a build to compare with, run `bun run build --outDir OLD_BUILD` and
-copy `_headers` into that folder.
+To save a build to compare with, run `bun run build --outDir OLD_BUILD`.
+Vite includes `public/_headers` in the output.
 
 `-n 3` is enough for a quick look. The benchmark needs Google Chrome and the
 project's own `bun install --frozen-lockfile`, nothing else. It serves the production build on

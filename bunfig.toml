@@ -1,5 +1,10 @@
 preload = ["./cloudflare.bun.ts"]
 
+[run]
+# Run CLI shebangs and child processes with Bun even when Node is on PATH.
+bun = true
+shell = "bun"
+
 [install]
 linker = "isolated"
 globalStore = true

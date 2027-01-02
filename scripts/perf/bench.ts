@@ -11,7 +11,7 @@
 //   bun run perf open --only idle-unstaking   open one page, print Chrome's process id, wait for Ctrl-C
 //   Other flags: -n RUNS (default 10), --json FILE, --out DIR (screenshots)
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -319,12 +319,11 @@ const scratch = mkdtempSync(join(tmpdir(), "hl-perf-build-"));
 let build = flags.build;
 if (!build) {
   build = join(scratch, "dist");
-  // The same output as scripts/build-pages.sh, but outside the project.
+  // The same output as pages:build, but outside the project.
   const result = spawnSync("bun", ["run", "build", "--outDir", build], { cwd: PROJECT, stdio: ["ignore", "ignore", "inherit"] });
   if (result.status !== 0) {
     process.exit(1);
   }
-  copyFileSync(join(PROJECT, "_headers"), join(build, "_headers"));
 }
 const servers = await Promise.all((flags.vs ? [flags.vs, build] : [build]).map((directory, index) => serve(directory, Number(flags.port) && Number(flags.port) + index)));
 const bases = servers.map((server) => server.url);

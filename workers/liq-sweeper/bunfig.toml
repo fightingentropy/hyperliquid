@@ -1,1 +1,5 @@
 preload = ["../../cloudflare.bun.ts"]
+
+[run]
+bun = true
+shell = "bun"

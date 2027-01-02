@@ -13,9 +13,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: package.json
-      - run: bun install --frozen-lockfile
-      - run: bun --bun run check
+      # Use Git directly so checkout and setup don't start a Node.js action.
+      - name: Check out the triggering commit
+        run: |
+          git init --quiet
+          git fetch --depth=1 --no-tags "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout --quiet --detach FETCH_HEAD
+      - name: Check the app and Worker in the pinned Bun image
+        run: |
+          version=$(jq -er '.packageManager | ltrimstr("bun@")' package.json)
+          docker run --rm -e CI=true -v "$GITHUB_WORKSPACE:/app" -w /app "oven/bun:$version" \
+            sh -ec 'bun install --frozen-lockfile && bun run check && bun run liq:dry-run'
